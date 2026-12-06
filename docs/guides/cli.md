@@ -71,32 +71,33 @@ and a string like `"61s"` or an integer of milliseconds for `duration`. The repl
 ## The window
 
 ```bash
-inkemu window APP       # Tk window + command daemon
-inkemu window examples/hello          # a window: click = tap, drag = swipe, arrows/Enter/Esc = side buttons
+inkemu window examples/hello            # starts the daemon and opens http://127.0.0.1:7480/ in your browser
+inkemu window examples/hello --no-open  # only prints the address (over SSH, in CI)
 ```
 
-`inkemu window` takes the common options and `--port`. It runs the command daemon as well, so the client commands work
-with it.
+`inkemu window` is the command daemon plus the [browser page](../getting-started/browser.md), served by the daemon
+from inside the `inkemu` binary at `http://127.0.0.1:<port>/`. It takes the common options and `--port`, and the
+client commands and MCP tools work with it as with `serve`. Nothing but a browser is needed.
 
-Everything is headless except the window, which needs Tk (`python3-tk` on Debian/Ubuntu).
-
-!!! note
-    CI runs on uv-managed Pythons (Tk 9); with the python.org builds (Tk 8.6) the window has been seen to crash on
-    macOS 26.
+- Time runs 1:1. A remote command (a client verb, an MCP tool) freezes it, so a screenshot is stable, and the page
+  shows "paused (remote)"; `inkemu resume`, or `P` on the page, lets it run again.
+- Closing the tab leaves the emulator running. Ctrl+C, `inkemu stop`, MCP `emu_stop` or the page's Stop button end
+  it, after `on_leave` runs and the state is saved.
+- `inkemu window APP` again for the same app only prints the address and opens the page again; its options are
+  ignored, so `inkemu stop` first to start with others.
+- `inkemu serve` serves the same page, without real time and without opening a browser: open its address to watch an
+  agent drive the app.
 
 ### Window keys
 
-Mouse: click = tap, drag = swipe, long press = hold. Arrows = side buttons, Enter = ok, Esc = back,
-`L` lock/unlock, `R` reload the app, `]` +1 minute, `}` +1 hour, `S` save a screenshot, `P` pause/resume the clock.
+Mouse: click = tap, double click = double tap, drag = swipe, long press = hold. Arrows = side buttons, Enter = ok,
+Esc = back, `L` lock/unlock, `R` reload the app, `]` +1 minute, `}` +1 hour, `P` pause/resume the clock,
+`Y`/`N` answer a confirm, `S` save a screenshot to `<state>/shots/<YYYYmmdd-HHMMSS>.png`.
 
-### Dialogs and shots in the window
+### Dialogs in the window
 
-The window shows the same dialogs as native Tk dialogs instead; it edits in a modal text box and sends no input to
-the app meanwhile. There, and in the page's text field, the submitted value replaces an edit's text (it starts
-prefilled) before the confirm key, while `type` appends to it.
+The page shows the same plates as shots do; a text or edit dialog also gets a text field under the screen (Enter =
+OK, Esc = Cancel). The submitted value replaces an edit's text (it starts prefilled) before the confirm key, while
+`type` appends to it. Real time keeps running while a dialog is open.
 
-Screenshots differ from the headless ones, which are always PNG. `inkemu window` (still Python, Pillow) writes the
-format the extension names.
-
-Remote commands freeze the window clock until `resume` or `P`; see
-[Differences from the device](../reference/differences.md).
+See also [Differences from the device](../reference/differences.md).

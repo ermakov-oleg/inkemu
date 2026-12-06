@@ -4,7 +4,7 @@
 
 ### Breaking changes
 
-The CLI, the command daemon and the MCP server no longer copy the Python quirks of 0.1 and 0.2.
+The CLI, the command daemon, the MCP server and the window no longer copy the Python quirks of 0.1 and 0.2.
 [Upgrading to 0.3](https://ermakov-oleg.github.io/inkemu/docs/migration/#upgrading-to-03) has each one with the old and new behaviour.
 
 - `POST /cmd` arguments are typed JSON: `x`, `y` and `ms` are integers (no strings, floats or bools), `text` and
@@ -38,6 +38,20 @@ The CLI, the command daemon and the MCP server no longer copy the Python quirks 
 - While a docked edit is open, a pointer that goes down outside its `rect` and above the keyboard, and the `up`,
   `down`, `left` and `right` keys, reach the app; `ok` is the confirm key. 0.2 sent all input to the edit. The edit's
   plate (`emu.shot()`, OK and Cancel) moved into the bottom `keyboard_h` rows.
+- `inkemu window` is a page in the browser instead of a Tk window: the Rust daemon serves the GitHub Pages page,
+  embedded in the binary, at `http://127.0.0.1:<port>/` and opens it (`--no-open` only prints the address). Dialogs
+  are plates on the screen plus a text field for text and edit dialogs, not native Tk dialogs, and real time keeps
+  running while one is open. Closing the tab no longer stops anything: Ctrl+C, `inkemu stop`, `emu_stop` or the
+  page's Stop button do. A second `inkemu window` for the same app opens the page again and exits 0 (was exit 2).
+  The "cannot open the window" exit 1 without a display is gone. A window daemon's `shot` writes PNG whatever the
+  extension, and its `/cmd` takes typed arguments like `serve`.
+- The daemon (`serve` too) answers `GET` with the page, its files and `GET /poll` (was 405 for every `GET`);
+  `GET /cmd` is a 404, and the 404/405 text reads `GET a page file or /poll, POST /cmd`. A request from its own page
+  (`Origin: http://127.0.0.1:<port>` or `http://localhost:<port>`) is accepted; any other `Origin` is still a 403.
+  `POST /cmd` takes `"page": true` for the page's input, which does not freeze the clock.
+- The Python modules `inkemu.window`, `inkemu.daemon` and `inkemu.paths` are removed, and so are `Emu.on_pending`
+  and `inkemu.emu.HOLD_MS`, `NET_MODES`, `KEYS` and `SWIPES`. `inkemu` and `inkemu-mcp` are shims over the Rust CLI
+  and MCP server; `Emu` stays for pytest. Tk is no longer needed.
 
 ### Added
 
@@ -52,10 +66,9 @@ The CLI, the command daemon and the MCP server no longer copy the Python quirks 
 - inkemu follows the InkApp API contract 2.33.2. It adds shake to turn pages (`ctx.device:shake()`, the optional
   capability `shake`) and a fixed bottom-key order, both for the X4 Classic only; on the emulated X4 Pro nothing
   changes: `ctx.capabilities.shake` is not true and `ctx.device.shake` is nil, now pinned by a conformance check.
-- The CLI (`inkemu run`, `serve` and the client verbs), the command daemon and the MCP server are now Rust, which
-  ends the 0.2.0 known limit; `mcp` is no longer a runtime dependency. `inkemu window` is still Python (Tk).
-- `inkemu window` still writes the image format its shot path's extension names (Pillow), while `serve` and `run`
-  always write PNG.
+- The CLI (`inkemu run`, `serve`, `window` and the client verbs), the command daemon and the MCP server are now
+  Rust, which ends the 0.2.0 known limit; `mcp` is no longer a runtime dependency. Pillow stays one: `Emu.shot()`
+  and `Emu.raw_frame()` return Pillow images.
 
 ## 0.2.0
 

@@ -28,11 +28,11 @@ The other tools work on that daemon:
 - Time: `emu_wait` (advance virtual time, e.g. `'61s'`), `emu_resume` (let the clock run again after remote commands
   froze it).
 - App and device: `emu_lock`, `emu_unlock`, `emu_reload` (reload the app code, keeping its state), `emu_restart`
-  (restart the app from scratch), `emu_stop` (stop the daemon).
+  (restart the app from scratch), `emu_stop` (stop the daemon; an open page shows it stopped).
 - Looking: `emu_screenshot` (PNG image), `emu_texts` (visible texts with coordinates, plus errors, warnings and
   status), `emu_log` (the full emulator log).
 
-The daemon listens on 127.0.0.1 only and rejects requests with a foreign `Host`, an `Origin` header or a non-JSON
-content type.
+The daemon listens on 127.0.0.1 only and rejects requests with a foreign `Host`, an `Origin` other than its own
+page's, or a POST that is not JSON.
 
-Headless, it is the daemon `inkemu serve` runs (with `window=True`, the one of `inkemu window`); the commands and protocol are in [CLI and daemon](cli.md).
+Headless, it is the daemon `inkemu serve` runs (with `window=True`, the one of `inkemu window`, which also opens the page in the browser); the commands and protocol are in [CLI and daemon](cli.md).

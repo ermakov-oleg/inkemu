@@ -56,8 +56,8 @@ else, inkemu does what the reader does:
   anywhere in the bottom `keyboard_h` rows does not, even where the app's picture shows below the plate (a tap on
   OK or Cancel answers the edit); Back ends the edit, `ok` is the confirm key, and the other keys reach the app.
   The host draws no text in `rect` (it is checked and logged), `kind` and `placeholder` are only checked, and there
-  is no cursor, composition or full-screen fallback. The desktop window still edits in a modal text box and sends
-  no input to the app meanwhile. `type` types the text and presses the confirm key; a newline in it is the confirm
+  is no cursor, composition or full-screen fallback. The page adds a text field under the screen whose submitted
+  text replaces the edit's; taps and keys outside it are routed as above. `type` types the text and presses the confirm key; a newline in it is the confirm
   key too. With `enter = "newline"`, `type` and `answer yes` insert a line break and the field stays open.
 - `ctx.system:act(s)` needs a string ("string expected" otherwise), as on the device; an unknown name returns
   `nil, "invalid_argument"`. `"refresh"` makes the next frame full, like `ctx:invalidate("full")`. `"sleep"` and
@@ -127,7 +127,7 @@ else, inkemu does what the reader does:
 - Layers: `draw` inside `on_draw` or inside another `draw` still runs (the contract returns `nil, "busy"`), an error
   in its function fails the app, and `set_bits` and the limit of 4 layers are not emulated.
 - Remote commands (daemon verbs, MCP) freeze the window clock, read-only ones included, so a screenshot is stable;
-  `resume`, or `P` in the window, lets time run again.
+  `resume`, or `P` on the page, lets time run again.
 - A callback (or the lock screen) that runs more than 200 million Lua instructions is aborted as an app error
   ("callback exceeded the instruction budget ... - infinite loop?"); the device has its own, unknown budget.
   Time spent inside C functions such as `string.rep` or pattern matching is not counted.
