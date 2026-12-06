@@ -787,6 +787,33 @@ mod tests {
         assert_eq!(clock(&s), c0 + 2150);
     }
 
+    #[test]
+    fn a_dialog_does_not_stop_real_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = hello(tmp.path());
+        s.lua_exec("ctx.dialog:confirm({title = 'Sure?'}, function() end)")
+            .unwrap();
+        let t0 = Instant::now();
+        let mut p = PageState::new(true, t0);
+        let c0 = clock(&s);
+        p.tick(&mut s, t0 + ms(100));
+        assert_eq!(clock(&s), c0 + 100);
+        assert!(s.status().pending.is_some());
+    }
+
+    #[test]
+    fn page_lifecycle_input_keeps_a_remote_freeze() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = hello(tmp.path());
+        let t0 = Instant::now();
+        let mut p = PageState::new(true, t0);
+        p.remote(&mut s, "state", &Map::new(), t0);
+        for cmd in ["lock", "unlock", "reload", "restart"] {
+            assert!(p.page(&mut s, cmd, &Map::new(), t0).ok, "{cmd}");
+            assert!(p.frozen() && s.status().paused, "{cmd}");
+        }
+    }
+
     // ---- snapshot ----------------------------------------------------------------------------------
 
     fn decode(b64: &str) -> Vec<u8> {
@@ -846,11 +873,26 @@ mod tests {
         let frame = s.frame(true);
         assert_eq!(bits, frame.packed());
         // set bit = white, MSB first: check against the pixels themselves
-        for (x, y) in [(0, 0), (7, 0), (8, 0), (95, 565), (240, 40)] {
-            let set = bits[y * 60 + x / 8] & (0x80 >> (x % 8)) != 0;
-            assert_eq!(set, frame.get(x as u32, y as u32) == 0, "({x}, {y})");
+        let (mut white, mut black) = (0, 0);
+        for y in 0..800 {
+            for x in 0..480 {
+                let set = bits[y * 60 + x / 8] & (0x80 >> (x % 8)) != 0;
+                let paper = frame.get(x as u32, y as u32) == 0;
+                assert_eq!(set, paper, "({x}, {y})");
+                if paper {
+                    white += 1;
+                } else {
+                    black += 1;
+                }
+            }
         }
-        assert!(bits.iter().any(|b| *b != 0xff), "hello draws something");
+        assert!(white > 0 && black > 0);
+    }
+
+    #[test]
+    fn snapshot_is_shareable_across_threads() {
+        fn shareable<T: Send + Sync>() {}
+        shareable::<Arc<Snapshot>>();
     }
 
     #[test]
