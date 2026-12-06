@@ -786,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "inkcore"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "inkcore-wasm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64",
  "inkcore",
@@ -838,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "inkemu"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64",
  "clap",
@@ -857,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "inkemu-py"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "inkcore",
  "inkemu",

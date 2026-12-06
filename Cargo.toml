@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -19,5 +19,5 @@ homepage = "https://ermakov-oleg.github.io/inkemu/docs/"
 
 # bump together with the version above: crates.io resolves these, not the paths
 [workspace.dependencies]
-inkcore = { version = "=0.2.0", path = "crates/inkcore" }
-inkemu = { version = "=0.2.0", path = "crates/inkemu", default-features = false }
+inkcore = { version = "=0.3.0", path = "crates/inkcore" }
+inkemu = { version = "=0.3.0", path = "crates/inkemu", default-features = false }
