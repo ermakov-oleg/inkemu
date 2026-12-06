@@ -25,6 +25,21 @@ changes in 0.3" has each one with the old and new behaviour.
   `inkemu: None`).
 - MCP `emu_start` refusals name modes as JSON (`window=false`, `fresh=true`, `net=null`), and an unknown `net` reads
   `net must be one of replay, record, live, got "wifi"`.
+- `ctx.ui:create` checks `skins` as the contract says (an image object, `edge`/`pad` of 1 to 4 integers 0..255 in CSS
+  order that fit the image, `text_color` 0..15, state variants checked against their own image) and returns
+  `nil, "invalid_argument"` for a malformed one. 0.2 kept any table.
+- An `image` child of a `ui:layout` spec or a container takes only an image object as `source`; a plain table with
+  `width` and `height` is `invalid_argument`.
+- In a package for API 2.14 or earlier, a `row` or `column` that refuses a child keeps the children before it
+  registered (drawn, hit and focusable) and its own `id` taken, as the reader does; 0.2 registered nothing of it.
+
+### Added
+
+- `ctx.ui` covers all of §16. New since 0.2: `switch`, `image`, image buttons, `field` with `ui:editing` and
+  `ui:stop_edit`, `tabs` (with `selected_style`), `stepper`, `pager`, `list` with page turning by the arrow keys,
+  `progress` (solid and stripes), skins with `ui:skin`, and the `grid` and `stack` layouts. As in 0.2, the library
+  follows firmware 26112001 measured as a black box where it differs from the contract; `spec/deviations.md` lists
+  those cases and what was not measured.
 
 ### Changed
 
