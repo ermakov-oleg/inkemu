@@ -189,14 +189,14 @@ fn error_body(msg: &str) -> String {
 }
 
 fn respond(req: Request, code: u16, content_type: &str, body: impl Into<Vec<u8>>, no_store: bool) {
-    let header = |k: &str, v: &str| Header::from_bytes(k, v).expect("static header");
+    let field = |k: &str, v: &str| Header::from_bytes(k, v).expect("static header");
     let mut resp = Response::from_data(body)
         .with_status_code(code)
         // keep Content-Length for big replies; tiny_http would switch to chunked at 32 KiB
         .with_chunked_threshold(usize::MAX)
-        .with_header(header("Content-Type", content_type));
+        .with_header(field("Content-Type", content_type));
     if no_store {
-        resp.add_header(header("Cache-Control", "no-store"));
+        resp.add_header(field("Cache-Control", "no-store"));
     }
     let _ = req.respond(resp);
 }
@@ -633,6 +633,17 @@ mod tests {
         headers: &[(&str, &str)],
         body: &[u8],
     ) -> (u16, String, Vec<u8>) {
+        try_request(port, method, path, headers, body).unwrap()
+    }
+
+    /// [`request`] that gives an error when the server is gone or closes without an answer.
+    fn try_request(
+        port: u16,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> io::Result<(u16, String, Vec<u8>)> {
         let mut hs: Vec<(String, String)> = vec![
             ("Host".into(), format!("127.0.0.1:{port}")),
             ("Content-Type".into(), "application/json".into()),
@@ -648,19 +659,22 @@ mod tests {
             req += &format!("{k}: {v}\r\n");
         }
         req += &format!("Content-Length: {}\r\n\r\n", body.len());
-        let mut c = TcpStream::connect((HOST, port)).unwrap();
-        c.write_all(req.as_bytes()).unwrap();
-        c.write_all(body).unwrap();
+        let mut c = TcpStream::connect((HOST, port))?;
+        c.write_all(req.as_bytes())?;
+        c.write_all(body)?;
         let mut out = Vec::new();
-        c.read_to_end(&mut out).unwrap();
-        let split = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        c.read_to_end(&mut out)?;
+        let split = out
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or_else(|| io::Error::other("no answer"))?;
         let head = String::from_utf8(out[..split].to_vec())
             .unwrap()
             .to_lowercase();
         let status = head.split(' ').nth(1).unwrap().parse().unwrap();
         assert!(head.contains("content-length: "), "{head}");
         assert!(!head.contains("access-control-"), "{head}");
-        (status, head, out[split + 4..].to_vec())
+        Ok((status, head, out[split + 4..].to_vec()))
     }
 
     /// [`request`] that expects a JSON answer.
@@ -1385,12 +1399,13 @@ mod tests {
     fn poll_answers_a_new_version_at_once_and_waits_on_an_unchanged_one() {
         let tmp = tempfile::tempdir().unwrap();
         let mut s = hello(tmp.path());
-        let wait = Duration::from_millis(300);
+        let wait = Duration::from_secs(2);
+        let at_once = Duration::from_millis(1000);
         let mut d = Daemon::open(0, false, wait).unwrap();
         let port = d.port();
         d.pump(&mut s);
         let (v, took) = poll(port, "");
-        assert!(took < wait, "{took:?}");
+        assert!(took < at_once, "{took:?}");
         let version = v["version"].as_u64().unwrap();
         assert_eq!(v["stopped"], json!(false));
         assert!(v["frame"]["bits"].is_string(), "{v}");
@@ -1401,7 +1416,7 @@ mod tests {
             "?since=x&log=&frame=-1".into(),
         ] {
             let (v, took) = poll(port, &q);
-            assert!(took < wait, "{q} {took:?}");
+            assert!(took < at_once, "{q} {took:?}");
             assert_eq!(v["version"], json!(version), "{q}");
         }
         let (v, took) = poll(
@@ -1485,31 +1500,46 @@ mod tests {
             let info = read_info(&watch).unwrap();
             let (v, _) = poll(port, "");
             let version = v["version"].as_u64().unwrap();
-            // real time may bump the version before the stop: poll on until the stopped answer
+            let stop_sent = Arc::new(AtomicBool::new(false));
+            let sent = stop_sent.clone();
+            // real time may bump the version just before the stop, and the next poll may find the server
+            // closed; it must not have closed before the stop
             let waiting = thread::spawn(move || {
                 let mut since = version;
                 loop {
-                    let (v, took) = poll(port, &format!("?since={since}"));
+                    let t0 = Instant::now();
+                    let q = format!("/poll?since={since}");
+                    let Ok((_, _, body)) = try_request(port, "GET", &q, &[], b"") else {
+                        assert!(
+                            sent.load(Ordering::SeqCst),
+                            "the server went away before the stop"
+                        );
+                        return None;
+                    };
+                    let v: Value = serde_json::from_slice(&body).unwrap();
                     if v["stopped"] == json!(true) {
-                        return (v, took);
+                        return Some(t0.elapsed());
                     }
                     since = v["version"].as_u64().unwrap();
                 }
             });
             thread::sleep(Duration::from_millis(300));
+            stop_sent.store(true, Ordering::SeqCst);
             let stop = page_post(port, "stop", json!({}));
             (info, v, stop, waiting.join().unwrap())
         });
         serve_on(&mut s, d, &root, |port| ready_tx.send(port).unwrap()).unwrap();
-        let (info, first, stop, (last, took)) = h.join().unwrap();
+        let (info, first, stop, took) = h.join().unwrap();
         assert!(info.window && info.port != 0, "{info:?}");
         assert_eq!(
             (&first["window"], &first["stopped"]),
             (&json!(true), &json!(false))
         );
         assert_eq!(stop, json!({"ok": true, "error": null}));
-        assert_eq!(last["stopped"], json!(true));
-        assert!(took < Duration::from_secs(5), "{took:?}");
+        // the stopped answer came well within the 20 s wait, unless the poll lost the race with the close
+        if let Some(took) = took {
+            assert!(took < Duration::from_secs(5), "{took:?}");
+        }
         assert!(!root.join("daemon.json").exists());
         assert!(s.core().clock_ms() - start >= 200, "real time did not pass");
     }

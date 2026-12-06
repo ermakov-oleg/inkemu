@@ -27,13 +27,21 @@ pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     FILES.iter().map(|(name, _)| *name)
 }
 
-const INDEX: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/index.html"));
+fn raw_index() -> &'static str {
+    let (_, bytes) = FILES
+        .iter()
+        .find(|(name, _)| *name == "index.html")
+        .expect("index.html is listed");
+    std::str::from_utf8(bytes).expect("index.html is UTF-8")
+}
+
 const LANG: &str = r#"<html lang="en">"#;
 
 /// `index.html` marked so the page talks to this daemon instead of loading the Wasm core.
 fn index() -> &'static [u8] {
-    static MARKED: LazyLock<String> =
-        LazyLock::new(|| INDEX.replacen(LANG, r#"<html lang="en" data-backend="daemon">"#, 1));
+    static MARKED: LazyLock<String> = LazyLock::new(|| {
+        raw_index().replacen(LANG, r#"<html lang="en" data-backend="daemon">"#, 1)
+    });
     MARKED.as_bytes()
 }
 
@@ -64,7 +72,7 @@ mod tests {
 
     #[test]
     fn index_has_exactly_one_lang_tag_to_mark() {
-        assert_eq!(INDEX.matches(LANG).count(), 1);
+        assert_eq!(raw_index().matches(LANG).count(), 1);
         let marked = std::str::from_utf8(index()).unwrap();
         assert!(marked.contains(r#"<html lang="en" data-backend="daemon">"#));
         assert!(!marked.contains(LANG));
