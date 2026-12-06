@@ -1,6 +1,6 @@
 //! The stdio MCP server of 0.1 `mcp_server.py`: starts or finds the daemon and forwards commands to it over HTTP.
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -173,7 +173,6 @@ enum StartReply {
 }
 
 struct StartRequest {
-    python: Option<PathBuf>,
     app: String,
     window: Option<bool>,
     net: Option<String>,
@@ -210,14 +209,7 @@ fn start(req: StartRequest) -> StartReply {
 }
 
 fn spawn(req: &StartRequest, root: &Path) -> Result<Started, String> {
-    let mut cmd = match &req.python {
-        Some(py) => {
-            let mut c = Command::new(py);
-            c.args(["-m", "inkemu"]);
-            c
-        }
-        None => Command::new(std::env::current_exe().map_err(|e| e.to_string())?),
-    };
+    let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
     cmd.arg(if req.window == Some(true) {
         "window"
     } else {
@@ -367,9 +359,7 @@ struct DurationArgs {
 }
 
 #[derive(Clone)]
-struct Server {
-    python: Option<PathBuf>,
-}
+struct Server;
 
 async fn forward(cmd: &'static str, args: Value) -> CallToolResult {
     blocking(move || post(cmd, args)).await
@@ -380,7 +370,6 @@ impl Server {
     #[tool(description = START_DOC)]
     async fn emu_start(&self, Parameters(a): Parameters<StartArgs>) -> CallToolResult {
         let req = StartRequest {
-            python: self.python.clone(),
             app: a.app,
             window: a.window,
             net: a.net,
@@ -495,32 +484,30 @@ impl Server {
 #[tool_handler(name = "inkemu")]
 impl ServerHandler for Server {}
 
-/// Serves MCP on stdin/stdout until stdin closes. `python` starts the daemon as `python -m inkemu`,
-/// None as this executable.
-pub fn main(python: Option<PathBuf>) -> i32 {
-    // a runtime of our own: this also runs inside the Python extension
+/// `inkemu mcp`: serves MCP on stdin/stdout until stdin closes; `emu_start` runs this executable as the daemon.
+pub fn main() -> i32 {
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("inkemu-mcp: {e}");
+            eprintln!("inkemu mcp: {e}");
             return 1;
         }
     };
     let code = rt.block_on(async move {
-        match (Server { python }).serve(rmcp::transport::stdio()).await {
+        match Server.serve(rmcp::transport::stdio()).await {
             Ok(running) => match running.waiting().await {
                 Ok(_) => 0,
                 Err(e) => {
-                    eprintln!("inkemu-mcp: {e}");
+                    eprintln!("inkemu mcp: {e}");
                     1
                 }
             },
             Err(ServerInitializeError::ConnectionClosed(_)) => 0,
             Err(e) => {
-                eprintln!("inkemu-mcp: {e}");
+                eprintln!("inkemu mcp: {e}");
                 1
             }
         }

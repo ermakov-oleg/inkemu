@@ -95,7 +95,8 @@ fn parser() -> Command {
                         .default_value(".emu/run")
                         .help("directory for shots and texts.json"),
                 ),
-        );
+        )
+        .subcommand(Command::new("mcp").about("MCP server for AI agents on stdin/stdout"));
     for (verb, usage) in command::verbs() {
         cmd = cmd.subcommand(
             Command::new(verb)
@@ -114,9 +115,13 @@ fn parser() -> Command {
 }
 
 pub fn main(args: Vec<OsString>) -> i32 {
-    let out = std::io::stdout();
-    let err = std::io::stderr();
-    run_cli(args, &paths::state_root(), &mut out.lock(), &mut err.lock())
+    // not locked for the whole run: `inkemu mcp` writes stdout from tokio's blocking threads
+    run_cli(
+        args,
+        &paths::state_root(),
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+    )
 }
 
 pub fn run_cli(
@@ -145,6 +150,7 @@ pub fn run_cli(
     };
     match name {
         "window" | "serve" | "run" => session_command(name, sub, state_root, out, err),
+        "mcp" => crate::mcp::main(),
         verb => {
             let words = sub
                 .get_many::<String>("words")

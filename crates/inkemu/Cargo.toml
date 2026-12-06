@@ -21,20 +21,30 @@ include = [
     "web/vendor/fflate.LICENSE",
 ]
 
+[features]
+default = ["cli"]
+# the binary: command line, daemon, browser window and MCP; the Python extension needs only the Session
+cli = ["dep:clap", "dep:png", "dep:tiny_http", "dep:rmcp", "dep:schemars", "dep:tokio", "dep:base64"]
+
+[[bin]]
+name = "inkemu"
+path = "src/main.rs"
+required-features = ["cli"]
+
 [dependencies]
-clap = { version = "4", features = ["string"] }
+clap = { version = "4", features = ["string"], optional = true }
 inkcore.workspace = true
 serde = { version = "1", features = ["derive"] }
-png = "0.18"
+png = { version = "0.18", optional = true }
 # raw_value: a big integer secret keeps its digits (only this crate; arbitrary_precision would change ctx.json)
 serde_json = { version = "1", features = ["raw_value"] }
 # no gzip: urllib in 0.1 neither asked for nor decoded compressed bodies
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
-tiny_http = "0.12"
-rmcp = { version = "3.11", default-features = false, features = ["server", "macros", "transport-io"] }
-schemars = "1"
-tokio = { version = "1", features = ["rt"] }
-base64 = "0.22"
+tiny_http = { version = "0.12", optional = true }
+rmcp = { version = "3.11", default-features = false, features = ["server", "macros", "transport-io"], optional = true }
+schemars = { version = "1", optional = true }
+tokio = { version = "1", features = ["rt"], optional = true }
+base64 = { version = "0.22", optional = true }
 tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
