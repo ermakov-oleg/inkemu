@@ -249,7 +249,7 @@ fn session_command(
     };
     if name == "serve" {
         let port = sub.get_one::<u16>("port").copied().unwrap_or(DEFAULT_PORT);
-        if let Err(e) = daemon::serve(&mut s, port) {
+        if let Err(e) = daemon::serve(&mut s, port, false, |_| {}) {
             return fail(err, &e, 2);
         }
         return i32::from(!s.core().errors().is_empty());

@@ -1,18 +1,18 @@
-//! The command daemon: `daemon.json`, `POST /cmd`, the serve loop and the HTTP client.
+//! The command daemon: `daemon.json`, `POST /cmd`, the page and `/poll`, the serve loop and the HTTP client.
 use std::io::{self, Read as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use crate::command::execute;
-use crate::{paths, Session};
+use crate::window::{PageState, Snapshot};
+use crate::{paths, web_assets, Session};
 
 pub const DEFAULT_PORT: u16 = 7480;
 pub const HOST: &str = "127.0.0.1";
@@ -130,23 +130,79 @@ fn transport_error(t: &ureq::Transport) -> String {
 
 // ---- HTTP server -------------------------------------------------------------------------------
 
-type Job = (String, Map<String, Value>, Sender<String>);
+/// How long `/poll` waits for a new snapshot version before answering with the current one.
+pub const POLL_WAIT: Duration = Duration::from_secs(25);
+const ROUTES: &str = "GET a page file or /poll, POST /cmd";
+const JSON: &str = "application/json; charset=utf-8";
+
+struct Call {
+    cmd: String,
+    args: Map<String, Value>,
+    reply: Sender<String>,
+}
+
+enum Job {
+    /// A CLI/MCP verb: it freezes the clock.
+    Remote(Call),
+    /// Input from the page: it never pauses the clock.
+    Page(Call),
+}
+
+impl Job {
+    fn call(self) -> Call {
+        match self {
+            Job::Remote(c) | Job::Page(c) => c,
+        }
+    }
+}
+
+/// The latest snapshot, published by the serve loop for the `/poll` threads.
+struct Board {
+    latest: Mutex<Option<Arc<Snapshot>>>,
+    changed: Condvar,
+    wait: Duration,
+}
+
+impl Board {
+    fn publish(&self, snap: Arc<Snapshot>) {
+        *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(snap);
+        self.changed.notify_all();
+    }
+
+    /// At once unless the snapshot is version `since` of a running daemon; else after a new version or `wait`.
+    fn poll(&self, since: Option<u64>) -> Option<Arc<Snapshot>> {
+        let latest = self.latest.lock().unwrap_or_else(PoisonError::into_inner);
+        let (latest, _) = self
+            .changed
+            .wait_timeout_while(latest, self.wait, |latest| match latest {
+                None => true,
+                Some(snap) => !snap.stopped && Some(snap.version) == since,
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        latest.clone()
+    }
+}
 
 fn error_body(msg: &str) -> String {
     let msg = serde_json::to_string(msg).unwrap_or_default();
     format!(r#"{{"ok": false, "error": {msg}}}"#)
 }
 
+fn respond(req: Request, code: u16, content_type: &str, body: impl Into<Vec<u8>>, no_store: bool) {
+    let header = |k: &str, v: &str| Header::from_bytes(k, v).expect("static header");
+    let mut resp = Response::from_data(body)
+        .with_status_code(code)
+        // keep Content-Length for big replies; tiny_http would switch to chunked at 32 KiB
+        .with_chunked_threshold(usize::MAX)
+        .with_header(header("Content-Type", content_type));
+    if no_store {
+        resp.add_header(header("Cache-Control", "no-store"));
+    }
+    let _ = req.respond(resp);
+}
+
 fn reply(req: Request, code: u16, body: String) {
-    let ct = Header::from_bytes("Content-Type", "application/json; charset=utf-8")
-        .expect("static header");
-    let _ = req.respond(
-        Response::from_string(body)
-            .with_status_code(code)
-            // keep Content-Length for big replies; tiny_http would switch to chunked at 32 KiB
-            .with_chunked_threshold(usize::MAX)
-            .with_header(ct),
-    );
+    respond(req, code, JSON, body, false);
 }
 
 fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
@@ -156,26 +212,36 @@ fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
         .map(|h| h.value.as_str())
 }
 
-/// The 403 reasons. A web page can POST to 127.0.0.1 (no-cors text/plain, DNS rebinding);
-/// our clients send neither Origin nor a foreign Host.
+/// The 403 reasons. Any web page can reach 127.0.0.1 (no-cors POST, DNS rebinding); only our own page and our
+/// clients, which send no Origin, get through.
 fn forbidden(req: &Request, port: u16) -> Option<&'static str> {
-    let host = header(req, "Host");
-    if host != Some(&format!("127.0.0.1:{port}")) && host != Some(&format!("localhost:{port}")) {
+    let ours = |v: &str, scheme: &str| {
+        v == format!("{scheme}127.0.0.1:{port}") || v == format!("{scheme}localhost:{port}")
+    };
+    if !header(req, "Host").is_some_and(|h| ours(h, "")) {
         return Some("bad Host header");
     }
-    if header(req, "Origin").is_some() {
+    if header(req, "Origin").is_some_and(|o| !ours(o, "http://")) {
         return Some("cross-origin requests are not allowed");
     }
     let ct = header(req, "Content-Type").unwrap_or("");
-    if ct.split(';').next().unwrap_or("").trim().to_lowercase() != "application/json" {
+    if *req.method() == Method::Post
+        && ct.split(';').next().unwrap_or("").trim().to_lowercase() != "application/json"
+    {
         return Some("Content-Type must be application/json");
     }
     None
 }
 
-fn parse_request(raw: &[u8]) -> Result<(String, Map<String, Value>), String> {
+/// `page`, `cmd` and `args` of a `/cmd` body.
+fn parse_request(raw: &[u8]) -> Result<(bool, String, Map<String, Value>), String> {
     let v: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
     let obj = v.as_object().ok_or("the request must be a JSON object")?;
+    let page = match obj.get("page") {
+        None => false,
+        Some(Value::Bool(page)) => *page,
+        Some(_) => return Err("page must be a bool".into()),
+    };
     let cmd = match obj.get("cmd") {
         None => return Err("missing 'cmd'".into()),
         Some(Value::String(s)) => s.clone(),
@@ -186,18 +252,49 @@ fn parse_request(raw: &[u8]) -> Result<(String, Map<String, Value>), String> {
         Some(Value::Object(m)) => m.clone(),
         Some(_) => return Err("args must be an object".into()),
     };
-    Ok((cmd, args))
+    Ok((page, cmd, args))
 }
 
-fn handle(mut req: Request, port: u16, jobs: Sender<Job>) {
-    if *req.method() != Method::Post {
-        return reply(req, 405, error_body("POST /cmd only"));
+/// `/poll?since=V&log=L&frame=F`; a parameter that is not an integer counts as absent.
+fn poll(req: Request, board: &Board, query: &str) {
+    let (mut since, mut log, mut frame) = (None, None, None);
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let v = v.parse::<u64>().ok();
+        match k {
+            "since" => since = v,
+            "log" => log = v,
+            "frame" => frame = v,
+            _ => {}
+        }
+    }
+    match board.poll(since) {
+        Some(snap) => respond(req, 200, JSON, snap.body(log, frame), true),
+        None => reply(req, 503, error_body("the daemon is starting")),
+    }
+}
+
+fn handle(mut req: Request, port: u16, jobs: Sender<Job>, board: &Board) {
+    let method = req.method().clone();
+    if method != Method::Get && method != Method::Post {
+        return reply(req, 405, error_body(ROUTES));
     }
     if let Some(why) = forbidden(&req, port) {
         return reply(req, 403, error_body(why));
     }
+    if method == Method::Get {
+        let url = req.url().to_owned();
+        let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+        if path == "/poll" {
+            return poll(req, board, query);
+        }
+        return match web_assets::page_file(path) {
+            Some((content_type, bytes)) => respond(req, 200, content_type, bytes, true),
+            None => reply(req, 404, error_body(ROUTES)),
+        };
+    }
     if req.url() != "/cmd" {
-        return reply(req, 404, error_body("POST /cmd only"));
+        return reply(req, 404, error_body(ROUTES));
     }
     let mut raw = Vec::new();
     let parsed = req
@@ -205,12 +302,24 @@ fn handle(mut req: Request, port: u16, jobs: Sender<Job>) {
         .read_to_end(&mut raw)
         .map_err(|e| e.to_string())
         .and_then(|_| parse_request(&raw));
-    let (cmd, args) = match parsed {
+    let (page, cmd, args) = match parsed {
         Ok(p) => p,
         Err(e) => return reply(req, 400, error_body(&format!("bad request: {e}"))),
     };
     let (tx, rx) = mpsc::channel();
-    if jobs.send((cmd, args, tx)).is_err() {
+    let call = Call {
+        cmd,
+        args,
+        reply: tx,
+    };
+    if jobs
+        .send(if page {
+            Job::Page(call)
+        } else {
+            Job::Remote(call)
+        })
+        .is_err()
+    {
         return reply(req, 200, error_body("the daemon is stopping"));
     }
     match rx.recv_timeout(REPLY_TIMEOUT) {
@@ -225,11 +334,15 @@ fn handle(mut req: Request, port: u16, jobs: Sender<Job>) {
     }
 }
 
-/// HTTP front of one `Session`. HTTP threads only enqueue; `pump` runs commands on the caller's thread.
+/// HTTP front of one `Session`. HTTP threads only enqueue and read snapshots; `pump` runs commands on the
+/// caller's thread.
 pub struct Daemon {
     server: Arc<Server>,
     port: u16,
+    window: bool,
     jobs: mpsc::Receiver<Job>,
+    page: PageState,
+    board: Arc<Board>,
     closing: Arc<AtomicBool>,
     failed: Arc<Mutex<Option<String>>>,
     accept: Option<JoinHandle<()>>,
@@ -259,7 +372,12 @@ fn accept_loop<T>(
 }
 
 impl Daemon {
-    pub fn new(port: u16) -> Result<Daemon, String> {
+    /// `window`: real time runs on the clock (`inkemu window`).
+    pub fn new(port: u16, window: bool) -> Result<Daemon, String> {
+        Daemon::open(port, window, POLL_WAIT)
+    }
+
+    fn open(port: u16, window: bool, poll_wait: Duration) -> Result<Daemon, String> {
         let server = Server::http((HOST, port)).map_err(|e| {
             let why = match e.downcast_ref::<io::Error>() {
                 Some(io) => strerror(io),
@@ -275,16 +393,26 @@ impl Daemon {
             .to_ip()
             .map_or(port, |addr| addr.port());
         let (tx, jobs) = mpsc::channel::<Job>();
+        let board = Arc::new(Board {
+            latest: Mutex::new(None),
+            changed: Condvar::new(),
+            wait: poll_wait,
+        });
         let closing = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(Mutex::new(None));
         let accept = {
-            let (server, closing, failed) = (server.clone(), closing.clone(), failed.clone());
+            let (server, board, closing, failed) = (
+                server.clone(),
+                board.clone(),
+                closing.clone(),
+                failed.clone(),
+            );
             thread::Builder::new()
                 .name("inkemu-http".into())
                 .spawn(move || {
                     let handle_one = |req| {
-                        let tx = tx.clone();
-                        thread::spawn(move || handle(req, port, tx));
+                        let (tx, board) = (tx.clone(), board.clone());
+                        thread::spawn(move || handle(req, port, tx, &board));
                     };
                     accept_loop(|| server.recv(), handle_one, &closing, &failed);
                 })
@@ -293,7 +421,10 @@ impl Daemon {
         Ok(Daemon {
             server,
             port,
+            window,
             jobs,
+            page: PageState::new(window, Instant::now()),
+            board,
             closing,
             failed,
             accept: Some(accept),
@@ -317,20 +448,45 @@ impl Daemon {
             .clone()
     }
 
-    /// Runs every queued command on this thread; returns how many ran.
+    /// Runs every queued command on this thread, lets real time pass and publishes what changed for `/poll`;
+    /// returns how many commands ran.
     pub fn pump(&mut self, s: &mut Session) -> usize {
-        let mut n = 0;
-        while let Ok((cmd, args, tx)) = self.jobs.try_recv() {
-            n += 1;
-            let result = execute(s, &cmd, &args);
-            if cmd == "stop" && result.ok {
-                self.stopped = true;
-            }
-            let body = serde_json::to_string(&result)
-                .unwrap_or_else(|e| error_body(&format!("cannot encode the reply: {e}")));
-            let _ = tx.send(body);
+        fn encode(v: &impl Serialize) -> String {
+            serde_json::to_string(v)
+                .unwrap_or_else(|e| error_body(&format!("cannot encode the reply: {e}")))
         }
+        let mut n = 0;
+        while let Ok(job) = self.jobs.try_recv() {
+            n += 1;
+            // a fresh `now` per job: a stale one after a slow command would fast-forward an unpause
+            let (call, body) = match job {
+                Job::Remote(c) => {
+                    let result = self.page.remote(s, &c.cmd, &c.args, Instant::now());
+                    if c.cmd == "stop" && result.ok {
+                        self.stopped = true;
+                    }
+                    let body = encode(&result);
+                    (c, body)
+                }
+                Job::Page(c) => {
+                    let reply = self.page.page(s, &c.cmd, &c.args, Instant::now());
+                    self.stopped |= reply.stop;
+                    let body = encode(&reply);
+                    (c, body)
+                }
+            };
+            let _ = call.reply.send(body);
+        }
+        self.page.tick(s, Instant::now());
+        self.publish(s, false);
         n
+    }
+
+    /// Hands a new snapshot to `/poll`, if anything the page shows changed; with `stopped` there always is one.
+    fn publish(&mut self, s: &Session, stopped: bool) {
+        if let Some(snap) = self.page.snapshot(s, stopped) {
+            self.board.publish(snap);
+        }
     }
 
     /// Stops accepting requests and answers every still-queued command.
@@ -340,8 +496,8 @@ impl Daemon {
         if let Some(t) = self.accept.take() {
             let _ = t.join();
         }
-        while let Ok((_, _, tx)) = self.jobs.try_recv() {
-            let _ = tx.send(error_body("the daemon is stopping"));
+        while let Ok(job) = self.jobs.try_recv() {
+            let _ = job.call().reply.send(error_body("the daemon is stopping"));
         }
     }
 }
@@ -402,18 +558,32 @@ impl Drop for SigintGuard {
     }
 }
 
-/// Runs the headless daemon until `stop`, Ctrl-C or a failure of the HTTP server.
-pub fn serve(s: &mut Session, port: u16) -> Result<(), String> {
-    let d = Daemon::new(port)?;
+/// Runs the daemon until `stop` (remote or from the page), Ctrl-C or a failure of the HTTP server. `window`: real
+/// time runs on the clock. `ready` gets the port once `daemon.json` is written.
+pub fn serve(
+    s: &mut Session,
+    port: u16,
+    window: bool,
+    ready: impl FnOnce(u16),
+) -> Result<(), String> {
+    let d = Daemon::new(port, window)?;
     let _guard = SigintGuard::install();
-    serve_on(s, d, &paths::state_root())
+    serve_on(s, d, &paths::state_root(), ready)
 }
 
-fn serve_on(s: &mut Session, mut d: Daemon, root: &Path) -> Result<(), String> {
-    if let Err(e) = write_info(root, d.port(), &s.status().app_id, false) {
+fn serve_on(
+    s: &mut Session,
+    mut d: Daemon,
+    root: &Path,
+    ready: impl FnOnce(u16),
+) -> Result<(), String> {
+    d.publish(s, false);
+    if let Err(e) = write_info(root, d.port(), &s.status().app_id, d.window) {
+        d.publish(s, true);
         d.close();
         return Err(format!("cannot write daemon.json: {e}"));
     }
+    ready(d.port());
     let failure = loop {
         if let Some(e) = d.failure() {
             break Some(e);
@@ -424,6 +594,7 @@ fn serve_on(s: &mut Session, mut d: Daemon, root: &Path) -> Result<(), String> {
         d.pump(s);
         thread::sleep(Duration::from_millis(20));
     };
+    d.publish(s, true);
     s.leave();
     remove_info(root);
     d.close();
@@ -453,14 +624,15 @@ mod tests {
         Session::open(&app, opts).unwrap()
     }
 
-    /// One HTTP request over a raw socket; `headers` replace the defaults when their name matches.
-    fn raw(
+    /// One HTTP request over a raw socket; `headers` replace the defaults when their name matches. Status, the
+    /// lowercased head and the body.
+    fn request(
         port: u16,
         method: &str,
         path: &str,
         headers: &[(&str, &str)],
         body: &[u8],
-    ) -> (u16, Value) {
+    ) -> (u16, String, Vec<u8>) {
         let mut hs: Vec<(String, String)> = vec![
             ("Host".into(), format!("127.0.0.1:{port}")),
             ("Content-Type".into(), "application/json".into()),
@@ -481,16 +653,43 @@ mod tests {
         c.write_all(body).unwrap();
         let mut out = Vec::new();
         c.read_to_end(&mut out).unwrap();
-        let text = String::from_utf8(out).unwrap();
-        let (head, body) = text.split_once("\r\n\r\n").unwrap();
+        let split = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8(out[..split].to_vec())
+            .unwrap()
+            .to_lowercase();
         let status = head.split(' ').nth(1).unwrap().parse().unwrap();
-        let lower = head.to_lowercase();
+        assert!(head.contains("content-length: "), "{head}");
+        assert!(!head.contains("access-control-"), "{head}");
+        (status, head, out[split + 4..].to_vec())
+    }
+
+    /// [`request`] that expects a JSON answer.
+    fn raw(
+        port: u16,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> (u16, Value) {
+        let (status, head, body) = request(port, method, path, headers, body);
         assert!(
-            lower.contains("content-type: application/json; charset=utf-8"),
+            head.contains("content-type: application/json; charset=utf-8"),
             "{head}"
         );
-        assert!(lower.contains("content-length: "), "{head}");
-        (status, serde_json::from_str(body).unwrap())
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    /// `GET /poll` with `query`; the body and how long it took.
+    fn poll(port: u16, query: &str) -> (Value, Duration) {
+        let t0 = Instant::now();
+        let (status, head, body) = request(port, "GET", &format!("/poll{query}"), &[], b"");
+        assert_eq!(status, 200);
+        assert!(
+            head.contains("content-type: application/json; charset=utf-8"),
+            "{head}"
+        );
+        assert!(head.contains("cache-control: no-store"), "{head}");
+        (serde_json::from_slice(&body).unwrap(), t0.elapsed())
     }
 
     fn post(port: u16, body: &str) -> (u16, Value) {
@@ -610,7 +809,7 @@ mod tests {
     fn tap_text_round_trip_over_http() {
         let tmp = tempfile::tempdir().unwrap();
         let mut s = hello(tmp.path());
-        let mut d = Daemon::new(0).unwrap();
+        let mut d = Daemon::new(0, false).unwrap();
         let port = d.port();
         assert_ne!(port, 0);
         let (code, v) = pumping(&mut d, &mut s, move || {
@@ -643,15 +842,16 @@ mod tests {
     fn rejected_requests_never_reach_the_session() {
         let tmp = tempfile::tempdir().unwrap();
         let mut s = hello(tmp.path());
-        let mut d = Daemon::new(0).unwrap();
+        let mut d = Daemon::new(0, false).unwrap();
         let port = d.port();
         let ok_body: &[u8] = br#"{"cmd": "state"}"#;
+        let none = || -> Vec<(&str, String)> { vec![] };
+        let one = |k, v: String| vec![(k, v)];
         #[allow(clippy::type_complexity)]
         let cases: Vec<(u16, &str, (&str, &str, Vec<(&str, String)>, &[u8]))> = vec![
-            (405, "POST /cmd only", ("GET", "/cmd", vec![], b"")),
             (
                 405,
-                "POST /cmd only",
+                ROUTES,
                 (
                     "PUT",
                     "/cmd",
@@ -662,24 +862,72 @@ mod tests {
                     b"",
                 ),
             ),
-            (405, "POST /cmd only", ("DELETE", "/other", vec![], b"")),
+            (405, ROUTES, ("DELETE", "/other", none(), b"")),
+            (405, ROUTES, ("OPTIONS", "/cmd", none(), b"")),
+            (405, ROUTES, ("PATCH", "/", none(), b"")),
             (
                 403,
                 "bad Host header",
                 (
                     "POST",
                     "/cmd",
-                    vec![("Host", format!("evil.example:{port}"))],
+                    one("Host", format!("evil.example:{port}")),
                     ok_body,
                 ),
             ),
             (
                 403,
                 "bad Host header",
+                ("POST", "/cmd", one("Host", "127.0.0.1:1".into()), ok_body),
+            ),
+            // DNS rebinding must not read the screen either
+            (
+                403,
+                "bad Host header",
+                ("GET", "/", one("Host", format!("evil.example:{port}")), b""),
+            ),
+            (
+                403,
+                "bad Host header",
+                ("GET", "/poll", one("Host", "127.0.0.1".into()), b""),
+            ),
+            (
+                403,
+                "cross-origin requests are not allowed",
                 (
                     "POST",
                     "/cmd",
-                    vec![("Host", "127.0.0.1:1".into())],
+                    one("Origin", "http://evil.example".into()),
+                    ok_body,
+                ),
+            ),
+            (
+                403,
+                "cross-origin requests are not allowed",
+                ("POST", "/cmd", one("Origin", "null".into()), ok_body),
+            ),
+            (
+                403,
+                "cross-origin requests are not allowed",
+                ("GET", "/", one("Origin", "http://evil.example".into()), b""),
+            ),
+            (
+                403,
+                "cross-origin requests are not allowed",
+                (
+                    "GET",
+                    "/poll",
+                    one("Origin", "http://127.0.0.1:1".into()),
+                    b"",
+                ),
+            ),
+            (
+                403,
+                "cross-origin requests are not allowed",
+                (
+                    "POST",
+                    "/cmd",
+                    one("Origin", format!("https://127.0.0.1:{port}")),
                     ok_body,
                 ),
             ),
@@ -689,7 +937,7 @@ mod tests {
                 (
                     "POST",
                     "/cmd",
-                    vec![("Origin", "http://evil.example".into())],
+                    one("Origin", format!("http://localhost:{port}/")),
                     ok_body,
                 ),
             ),
@@ -699,22 +947,26 @@ mod tests {
                 (
                     "POST",
                     "/cmd",
-                    vec![("Content-Type", "text/plain".into())],
+                    one("Content-Type", "text/plain".into()),
                     ok_body,
                 ),
             ),
             (
                 403,
                 "Content-Type must be application/json",
-                (
-                    "POST",
-                    "/cmd",
-                    vec![("Content-Type", String::new())],
-                    ok_body,
-                ),
+                ("POST", "/cmd", one("Content-Type", String::new()), ok_body),
             ),
-            (404, "POST /cmd only", ("POST", "/other", vec![], ok_body)),
-            (404, "POST /cmd only", ("POST", "/cmd?x=1", vec![], ok_body)),
+            (404, ROUTES, ("GET", "/cmd", none(), b"")),
+            (404, ROUTES, ("GET", "/nope", none(), b"")),
+            (404, ROUTES, ("GET", "/package.json", none(), b"")),
+            (404, ROUTES, ("GET", "/js/protocol.md", none(), b"")),
+            (404, ROUTES, ("GET", "/vendor/README", none(), b"")),
+            (404, ROUTES, ("GET", "/vendor/fflate.LICENSE", none(), b"")),
+            (404, ROUTES, ("GET", "/tests/core.test.mjs", none(), b"")),
+            (404, ROUTES, ("POST", "/other", none(), ok_body)),
+            (404, ROUTES, ("POST", "/cmd?x=1", none(), ok_body)),
+            (404, ROUTES, ("POST", "/", none(), ok_body)),
+            (404, ROUTES, ("POST", "/poll", none(), ok_body)),
         ];
         for (code, msg, (method, path, hs, body)) in cases {
             let hs: Vec<(&str, &str)> = hs.iter().map(|(k, v)| (*k, v.as_str())).collect();
@@ -752,6 +1004,18 @@ mod tests {
                 "{v}"
             );
         }
+        for page in ["1", r#""true""#, "null", "{}"] {
+            let body = format!(r#"{{"page": {page}, "cmd": "stop"}}"#);
+            let (c, v) = post(port, &body);
+            assert_eq!(
+                (c, v),
+                (
+                    400,
+                    json!({"ok": false, "error": "bad request: page must be a bool"})
+                ),
+                "{page}"
+            );
+        }
         for args in ["[]", r#""""#, "0", "false", "[1]", r#""x""#] {
             let body = format!(r#"{{"cmd": "state", "args": {args}}}"#);
             let (c, v) = post(port, &body);
@@ -765,7 +1029,7 @@ mod tests {
             );
         }
         assert_eq!(d.pump(&mut s), 0);
-        assert!(!s.status().paused);
+        assert!(!s.status().paused && !d.stopped());
         d.close();
     }
 
@@ -776,7 +1040,7 @@ mod tests {
         for i in 0..2000 {
             s.log_line(&format!("line {i} {}", "x".repeat(40)));
         }
-        let mut d = Daemon::new(0).unwrap();
+        let mut d = Daemon::new(0, false).unwrap();
         let port = d.port();
         let head = pumping(&mut d, &mut s, move || {
             let body = br#"{"cmd": "log"}"#;
@@ -806,7 +1070,7 @@ mod tests {
     fn stop_sets_stopped() {
         let tmp = tempfile::tempdir().unwrap();
         let mut s = hello(tmp.path());
-        let mut d = Daemon::new(0).unwrap();
+        let mut d = Daemon::new(0, false).unwrap();
         let port = d.port();
         assert!(!d.stopped());
         let (_, v) = pumping(&mut d, &mut s, move || post(port, r#"{"cmd": "nope"}"#));
@@ -825,7 +1089,7 @@ mod tests {
 
     #[test]
     fn close_answers_queued_commands() {
-        let d = Daemon::new(0).unwrap();
+        let d = Daemon::new(0, false).unwrap();
         let port = d.port();
         let h = thread::spawn(move || post_command(port, "state", &Map::new()));
         thread::sleep(Duration::from_millis(400));
@@ -873,9 +1137,9 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("root");
         let mut s = hello(tmp.path());
-        let d = Daemon::new(0).unwrap();
+        let d = Daemon::new(0, false).unwrap();
         *d.failed.lock().unwrap() = Some("Too many open files".into());
-        let r = serve_on(&mut s, d, &root);
+        let r = serve_on(&mut s, d, &root, |_| {});
         assert_eq!(
             r,
             Err("the HTTP server stopped: Too many open files".into())
@@ -885,8 +1149,8 @@ mod tests {
 
     #[test]
     fn a_port_in_use_is_reported() {
-        let d = Daemon::new(0).unwrap();
-        let err = Daemon::new(d.port()).err().unwrap();
+        let d = Daemon::new(0, false).unwrap();
+        let err = Daemon::new(d.port(), false).err().unwrap();
         assert!(
             err.starts_with(&format!("cannot listen on 127.0.0.1:{}: ", d.port()))
                 && err.ends_with(" (is another inkemu daemon running? try --port)")
@@ -944,9 +1208,13 @@ mod tests {
         h.join().unwrap();
     }
 
+    /// The serve loops that must not see another test's SIGINT.
+    static SERVE_LOOP: Mutex<()> = Mutex::new(());
+
     #[cfg(unix)]
     #[test]
     fn serve_stops_on_sigint_and_cleans_up() {
+        let _one = SERVE_LOOP.lock().unwrap_or_else(PoisonError::into_inner);
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("root");
         std::env::set_var("INKEMU_STATE_ROOT", &root);
@@ -963,11 +1231,249 @@ mod tests {
             unsafe { libc::kill(libc::getpid(), libc::SIGINT) };
             (info.app, r.is_ok())
         });
-        let served = serve(&mut s, 0);
+        let served = serve(&mut s, 0, false, |_| {});
         std::env::remove_var("INKEMU_STATE_ROOT");
         let (app, replied) = h.join().unwrap();
         served.unwrap();
         assert_eq!((app.as_str(), replied), ("hello", true));
         assert!(!root.join("daemon.json").exists());
+    }
+
+    const TAP_ME: (i32, i32) = (240, 600);
+
+    fn page_post(port: u16, cmd: &str, args: Value) -> Value {
+        let body = json!({"page": true, "cmd": cmd, "args": args}).to_string();
+        let (code, v) = post(port, &body);
+        assert_eq!(code, 200);
+        v
+    }
+
+    #[test]
+    fn get_serves_the_marked_page_and_every_page_file() {
+        let d = Daemon::new(0, false).unwrap();
+        let port = d.port();
+        let index = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/index.html"),
+        )
+        .unwrap();
+        let marked = index.replacen(
+            r#"<html lang="en">"#,
+            r#"<html lang="en" data-backend="daemon">"#,
+            1,
+        );
+        assert_ne!(marked, index);
+        let localhost = format!("localhost:{port}");
+        for (path, hs) in [
+            ("/", vec![]),
+            ("/index.html", vec![]),
+            // our clients' Host, our own Origin, and no Content-Type check on GET
+            (
+                "/",
+                vec![("Host", localhost.as_str()), ("Content-Type", "")],
+            ),
+            ("/?x=1", vec![("Content-Type", "text/plain")]),
+        ] {
+            let (code, head, body) = request(port, "GET", path, &hs, b"");
+            assert_eq!(code, 200, "{path}");
+            assert!(
+                head.contains("content-type: text/html; charset=utf-8"),
+                "{head}"
+            );
+            assert!(head.contains("cache-control: no-store"), "{head}");
+            assert_eq!(String::from_utf8(body).unwrap(), marked, "{path}");
+        }
+        let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web");
+        for (name, ct) in [
+            ("style.css", "text/css; charset=utf-8"),
+            ("js/app.js", "text/javascript; charset=utf-8"),
+            ("js/core.js", "text/javascript; charset=utf-8"),
+            ("js/github.js", "text/javascript; charset=utf-8"),
+            ("js/net.js", "text/javascript; charset=utf-8"),
+            ("js/pointer.js", "text/javascript; charset=utf-8"),
+            ("js/sources.js", "text/javascript; charset=utf-8"),
+            ("js/worker.js", "text/javascript; charset=utf-8"),
+            ("vendor/fflate.mjs", "text/javascript; charset=utf-8"),
+        ] {
+            for path in [format!("/{name}"), format!("/{name}?v=1")] {
+                let origin = format!("http://127.0.0.1:{port}");
+                let (code, head, body) = request(port, "GET", &path, &[("Origin", &origin)], b"");
+                assert_eq!(code, 200, "{path}");
+                assert!(head.contains(&format!("content-type: {ct}")), "{head}");
+                assert!(head.contains("cache-control: no-store"), "{head}");
+                assert_eq!(body, std::fs::read(web.join(name)).unwrap(), "{path}");
+            }
+        }
+        d.close();
+    }
+
+    #[test]
+    fn own_origin_may_post() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = hello(tmp.path());
+        let mut d = Daemon::new(0, false).unwrap();
+        let port = d.port();
+        for origin in [
+            format!("http://127.0.0.1:{port}"),
+            format!("http://localhost:{port}"),
+        ] {
+            let (code, v) = pumping(&mut d, &mut s, move || {
+                raw(
+                    port,
+                    "POST",
+                    "/cmd",
+                    &[("Origin", &origin)],
+                    br#"{"cmd": "state"}"#,
+                )
+            });
+            assert_eq!((code, &v["ok"]), (200, &json!(true)));
+        }
+        d.close();
+    }
+
+    #[test]
+    fn page_input_does_not_freeze_a_remote_command_does_and_resume_unfreezes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = hello(tmp.path());
+        let mut d = Daemon::new(0, false).unwrap();
+        let port = d.port();
+        d.pump(&mut s);
+        let state = move || poll(port, "").0;
+        let v = pumping(&mut d, &mut s, state);
+        assert_eq!((&v["frozen"], &v["window"]), (&json!(false), &json!(false)));
+        let (x, y) = TAP_ME;
+        let replies = pumping(&mut d, &mut s, move || {
+            ["down", "up"]
+                .map(|phase| page_post(port, "pointer", json!({"phase": phase, "x": x, "y": y})))
+        });
+        assert_eq!(
+            replies,
+            [
+                json!({"ok": true, "error": null}),
+                json!({"ok": true, "error": null})
+            ]
+        );
+        let v = pumping(&mut d, &mut s, state);
+        assert_eq!(
+            (&v["frozen"], &v["status"]["paused"]),
+            (&json!(false), &json!(false))
+        );
+        assert!(texts(&v).contains("Taps: 1"), "{v}");
+        let r = pumping(&mut d, &mut s, move || page_post(port, "jump", json!({})));
+        assert_eq!(
+            r,
+            json!({"ok": false, "error": "unknown page command \"jump\""})
+        );
+        // `"page": false` is a remote command
+        let (_, r) = pumping(&mut d, &mut s, move || {
+            post(port, r#"{"page": false, "cmd": "state"}"#)
+        });
+        assert_eq!(r["status"]["paused"], json!(true));
+        let v = pumping(&mut d, &mut s, state);
+        assert_eq!(
+            (&v["frozen"], &v["status"]["paused"]),
+            (&json!(true), &json!(true))
+        );
+        pumping(&mut d, &mut s, move || post(port, r#"{"cmd": "resume"}"#));
+        let v = pumping(&mut d, &mut s, state);
+        assert_eq!(
+            (&v["frozen"], &v["status"]["paused"]),
+            (&json!(false), &json!(false))
+        );
+        assert!(!d.stopped());
+        let r = pumping(&mut d, &mut s, move || page_post(port, "stop", json!({})));
+        assert_eq!(r, json!({"ok": true, "error": null}));
+        assert!(d.stopped());
+        d.close();
+    }
+
+    #[test]
+    fn poll_answers_a_new_version_at_once_and_waits_on_an_unchanged_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = hello(tmp.path());
+        let wait = Duration::from_millis(300);
+        let mut d = Daemon::open(0, false, wait).unwrap();
+        let port = d.port();
+        d.pump(&mut s);
+        let (v, took) = poll(port, "");
+        assert!(took < wait, "{took:?}");
+        let version = v["version"].as_u64().unwrap();
+        assert_eq!(v["stopped"], json!(false));
+        assert!(v["frame"]["bits"].is_string(), "{v}");
+        let seq = v["frame"]["seq"].as_u64().unwrap();
+        let log_next = v["log_next"].as_u64().unwrap();
+        for q in [
+            format!("?since={}", version - 1),
+            "?since=x&log=&frame=-1".into(),
+        ] {
+            let (v, took) = poll(port, &q);
+            assert!(took < wait, "{q} {took:?}");
+            assert_eq!(v["version"], json!(version), "{q}");
+        }
+        let (v, took) = poll(
+            port,
+            &format!("?since={version}&log={log_next}&frame={seq}&other=1"),
+        );
+        assert!(took >= wait, "{took:?}");
+        assert_eq!(v["version"], json!(version));
+        assert_eq!((&v["frame"], &v["log"]), (&json!(null), &json!([])));
+        d.close();
+    }
+
+    #[test]
+    fn poll_wakes_on_a_new_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut s = hello(tmp.path());
+        let wait = Duration::from_secs(20);
+        let mut d = Daemon::open(0, false, wait).unwrap();
+        let port = d.port();
+        d.pump(&mut s);
+        let version = poll(port, "").0["version"].as_u64().unwrap();
+        let waiting = thread::spawn(move || poll(port, &format!("?since={version}")));
+        thread::sleep(Duration::from_millis(200));
+        let (x, y) = TAP_ME;
+        pumping(&mut d, &mut s, move || {
+            page_post(port, "pointer", json!({"phase": "down", "x": x, "y": y}));
+            page_post(port, "pointer", json!({"phase": "up", "x": x, "y": y}))
+        });
+        let (v, took) = waiting.join().unwrap();
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        assert!(v["version"].as_u64().unwrap() > version, "{v}");
+        assert!(texts(&v).contains("Taps: 1"), "{v}");
+        d.close();
+    }
+
+    #[test]
+    fn window_daemon_runs_real_time_and_stop_wakes_the_poll() {
+        let _one = SERVE_LOOP.lock().unwrap_or_else(PoisonError::into_inner);
+        SIGINT.store(false, Ordering::SeqCst);
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let mut s = hello(tmp.path());
+        let start = s.core().clock_ms();
+        let d = Daemon::open(0, true, Duration::from_secs(20)).unwrap();
+        let watch = root.clone();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let h = thread::spawn(move || {
+            let port = ready_rx.recv().unwrap();
+            let info = read_info(&watch).unwrap();
+            let (v, _) = poll(port, "");
+            let version = v["version"].as_u64().unwrap();
+            let waiting = thread::spawn(move || poll(port, &format!("?since={version}")));
+            thread::sleep(Duration::from_millis(300));
+            let stop = page_post(port, "stop", json!({}));
+            (info, v, stop, waiting.join().unwrap())
+        });
+        serve_on(&mut s, d, &root, |port| ready_tx.send(port).unwrap()).unwrap();
+        let (info, first, stop, (last, took)) = h.join().unwrap();
+        assert!(info.window && info.port != 0, "{info:?}");
+        assert_eq!(
+            (&first["window"], &first["stopped"]),
+            (&json!(true), &json!(false))
+        );
+        assert_eq!(stop, json!({"ok": true, "error": null}));
+        assert_eq!(last["stopped"], json!(true));
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        assert!(!root.join("daemon.json").exists());
+        assert!(s.core().clock_ms() - start >= 200, "real time did not pass");
     }
 }

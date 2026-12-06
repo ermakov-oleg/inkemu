@@ -56,6 +56,11 @@ include = [
     { path = "tests/**/*", format = "sdist" },
     { path = "examples/**/*", format = "sdist" },
     { path = "uv.lock", format = "sdist" },
+    # the page files the daemon embeds; not web/**, which would take a local web/core build
+    { path = "web/index.html", format = "sdist" },
+    { path = "web/style.css", format = "sdist" },
+    { path = "web/js/**/*", format = "sdist" },
+    { path = "web/vendor/**/*", format = "sdist" },
 ]
 
 [tool.uv]
@@ -71,6 +76,10 @@ cache-keys = [
     { file = "patches/**/*" },
     { file = "vendor/**/*" },
     { file = "rust-toolchain.toml" },
+    { file = "web/index.html" },
+    { file = "web/style.css" },
+    { file = "web/js/**/*" },
+    { file = "web/vendor/**/*" },
 ]
 
 [dependency-groups]

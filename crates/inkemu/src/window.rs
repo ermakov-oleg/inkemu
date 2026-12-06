@@ -13,27 +13,27 @@ use crate::session::local_offset_at_utc;
 use crate::Session;
 
 /// How often real time reaches the clock.
-pub const TICK: Duration = Duration::from_millis(100);
+const TICK: Duration = Duration::from_millis(100);
 /// A sleeping laptop must not fast-forward the app by hours.
-pub const MAX_STEP_MS: u64 = 5000;
+const MAX_STEP_MS: u64 = 5000;
 
 // ---- page input ------------------------------------------------------------------------------------
 
 /// The answer to one page input; `stop` and `unfreeze` are for the caller and stay out of the JSON.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct PageReply {
-    pub ok: bool,
-    pub error: Option<String>,
+    ok: bool,
+    error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shot: Option<String>,
+    shot: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub skipped: bool,
+    skipped: bool,
     /// `stop` ran: the caller stops the daemon.
     #[serde(skip)]
-    pub stop: bool,
+    pub(crate) stop: bool,
     /// `set_paused` ran: the clock is no longer frozen by a remote command.
     #[serde(skip)]
-    pub unfreeze: bool,
+    unfreeze: bool,
 }
 
 impl PageReply {
@@ -142,7 +142,7 @@ fn shot_name_now() -> String {
 
 /// Runs one page input. Unlike a remote command it never pauses the clock. Arguments are checked before
 /// `if_pending`, so a bad input fails whatever dialog is open.
-pub fn run_page(s: &mut Session, cmd: &str, args: &Map<String, Value>) -> PageReply {
+fn run_page(s: &mut Session, cmd: &str, args: &Map<String, Value>) -> PageReply {
     let checked = parse(cmd, args).and_then(|input| Ok((input, if_pending(cmd, args)?)));
     let (input, kinds) = match checked {
         Ok(c) => c,
@@ -204,14 +204,14 @@ pub fn run_page(s: &mut Session, cmd: &str, args: &Map<String, Value>) -> PageRe
 // ---- real time -------------------------------------------------------------------------------------
 
 /// Lets real time pass on the virtual clock, as `web/js/worker.js` `catchUp`.
-pub struct RealTime {
+struct RealTime {
     /// The real moment the virtual clock has caught up to; it keeps the sub-millisecond fraction.
     base: Instant,
     last_tick: Instant,
 }
 
 impl RealTime {
-    pub fn new(now: Instant) -> RealTime {
+    fn new(now: Instant) -> RealTime {
         RealTime {
             base: now,
             last_tick: now,
@@ -219,24 +219,25 @@ impl RealTime {
     }
 
     /// Called as often as the caller likes: catches up at most every [`TICK`].
-    pub fn tick(&mut self, s: &mut Session, now: Instant) {
+    fn tick(&mut self, s: &mut Session, now: Instant) {
         if s.status().paused {
             self.base = now;
-            return;
+        } else if now.saturating_duration_since(self.last_tick) >= TICK {
+            self.last_tick = now;
+            self.advance(s, now);
         }
-        if now.saturating_duration_since(self.last_tick) < TICK {
-            return;
-        }
-        self.last_tick = now;
-        self.catch_up(s, now);
     }
 
     /// Advances the clock by the real time since the last catch-up, at most [`MAX_STEP_MS`]; nothing while paused.
-    pub fn catch_up(&mut self, s: &mut Session, now: Instant) {
+    fn catch_up(&mut self, s: &mut Session, now: Instant) {
         if s.status().paused {
             self.base = now;
-            return;
+        } else {
+            self.advance(s, now);
         }
+    }
+
+    fn advance(&mut self, s: &mut Session, now: Instant) {
         let elapsed = now.saturating_duration_since(self.base);
         let ms = if elapsed > Duration::from_millis(MAX_STEP_MS) {
             self.base = now;
@@ -253,7 +254,7 @@ impl RealTime {
     }
 
     /// Real time up to `now` does not count: the clock was just unpaused.
-    pub fn rebase(&mut self, now: Instant) {
+    fn rebase(&mut self, now: Instant) {
         self.base = now;
     }
 }
@@ -262,14 +263,14 @@ impl RealTime {
 
 /// The screen with every plate, as `web/js/core.js` `frame(true)` gives it, in base64.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct FrameJson {
-    pub seq: u64,
-    pub w: u32,
-    pub h: u32,
+struct FrameJson {
+    seq: u64,
+    w: u32,
+    h: u32,
     /// Rows of `ceil(w / 8)` bytes, MSB first, set bit = white.
-    pub bits: String,
+    bits: String,
     /// `w * h` bytes 255, 170, 85, 0 for a gray frame.
-    pub gray: Option<String>,
+    gray: Option<String>,
 }
 
 fn encode_frame(s: &Session, seq: u64) -> FrameJson {
@@ -286,15 +287,15 @@ fn encode_frame(s: &Session, seq: u64) -> FrameJson {
 /// Everything `/poll` answers with.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
-    pub version: u64,
-    pub stopped: bool,
-    pub window: bool,
-    pub frozen: bool,
-    pub status: StatusJson,
-    pub texts: Vec<Text>,
-    pub errors: Vec<String>,
-    pub log: Arc<Vec<String>>,
-    pub frame: Arc<FrameJson>,
+    pub(crate) version: u64,
+    pub(crate) stopped: bool,
+    window: bool,
+    frozen: bool,
+    status: StatusJson,
+    texts: Vec<Text>,
+    errors: Vec<String>,
+    log: Arc<Vec<String>>,
+    frame: Arc<FrameJson>,
 }
 
 impl Snapshot {
@@ -326,7 +327,7 @@ impl Snapshot {
             log_next: self.log.len(),
             frame: (frame_seq != Some(self.frame.seq)).then_some(&*self.frame),
         };
-        serde_json::to_string(&body).unwrap_or_default()
+        serde_json::to_string(&body).expect("strings, numbers and bools always serialize")
     }
 }
 
@@ -342,7 +343,7 @@ struct Key {
 }
 
 /// Builds snapshots, reusing the encoded frame and the log while they do not change.
-pub struct SnapshotBuilder {
+struct SnapshotBuilder {
     window: bool,
     version: u64,
     key: Option<Key>,
@@ -351,7 +352,7 @@ pub struct SnapshotBuilder {
 }
 
 impl SnapshotBuilder {
-    pub fn new(window: bool) -> SnapshotBuilder {
+    fn new(window: bool) -> SnapshotBuilder {
         SnapshotBuilder {
             window,
             version: 0,
@@ -362,7 +363,7 @@ impl SnapshotBuilder {
     }
 
     /// A snapshot with the next version when anything the page shows changed since the last one, else None.
-    pub fn build(&mut self, s: &Session, frozen: bool, stopped: bool) -> Option<Arc<Snapshot>> {
+    fn build(&mut self, s: &Session, frozen: bool, stopped: bool) -> Option<Arc<Snapshot>> {
         // first: frame_seq borrows the core mutably, so no log()/errors() Ref may be alive
         let seq = s.core().frame_seq();
         let status = status_json(s);
@@ -423,7 +424,8 @@ impl PageState {
     }
 
     /// The clock is paused by a remote command.
-    pub fn frozen(&self) -> bool {
+    #[cfg(test)]
+    fn frozen(&self) -> bool {
         self.frozen
     }
 

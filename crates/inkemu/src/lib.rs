@@ -9,6 +9,7 @@ mod secrets;
 mod session;
 mod state_disk;
 pub mod steps;
+mod web_assets;
 pub mod window;
 
 pub use session::{Session, SessionOptions};
