@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Refreshes crates/inkcore-mlua and crates/inkcore-mlua-sys from upstream mlua, mlua-sys and lua-src with
-# patches/lua32.patch (32-bit Lua numbers). Our Cargo.toml, rustfmt.toml and build/find_vendored.rs stay as they are;
-# bump the fork versions in their Cargo.toml to the upstream ones below.
+# patches/lua32.patch (32-bit Lua numbers). Our Cargo.toml, README.md, rustfmt.toml and build/find_vendored.rs stay as
+# they are: bump the versions in them to the upstream ones below.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -37,12 +37,14 @@ cp -R "$tmp/vendor/mlua-sys/src" "$sys/src"
 cp -R "$tmp/vendor/lua-src/$LUA_DIR" "$sys/$LUA_DIR"
 cp "$tmp/vendor/mlua-sys/build/"{main.rs,main_inner.rs,find_normal.rs} "$sys/build/"
 cp "$tmp/vendor/lua-src/src/lib.rs" "$sys/build/lua_src.rs"
-cp "$tmp/vendor/mlua-sys/README.md" "$sys/README.md"
 cp "$tmp/vendor/mlua/LICENSE" "$sys/LICENSE"
+cp "$tmp/vendor/lua-src/LICENSE" "$sys/LICENSE-lua-src"
+# Lua keeps its MIT notice at the end of lua.h
+sed -n '/^\* Copyright (C) .* Lua.org, PUC-Rio/,/^\*\*\*\*\*/p' "$sys/$LUA_DIR/lua.h" | sed '$d; s/^\* \{0,1\}//' > "$sys/LICENSE-Lua"
 
 mlua=crates/inkcore-mlua
 rm -rf "$mlua/src"
 cp -R "$tmp/vendor/mlua/src" "$mlua/src"
-cp "$tmp/vendor/mlua/"{README.md,LICENSE} "$mlua/"
+cp "$tmp/vendor/mlua/LICENSE" "$mlua/"
 
 echo "update-lua-fork: done; check the diff, then cargo test"
