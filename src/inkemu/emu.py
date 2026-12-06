@@ -148,7 +148,7 @@ class Emu:
     # ---- screen -----------------------------------------------------------------------------
 
     def shot(self, *, dialog: bool = True) -> Image.Image:
-        """The screen with the error, toast and (unless `dialog=False`, for a window with its own) dialog plates.
+        """The screen with the error, toast and (unless `dialog=False`) dialog plates.
 
         Mode "1", or mode "L" for a gray frame: 255, 170, 85, 0 for 0 to 3 ink steps.
         """

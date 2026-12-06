@@ -1,5 +1,6 @@
 """`inkemu window` black-box: HTTP exactly as the page speaks it, processes and files."""
 
+import contextlib
 import http.client
 import json
 import signal
@@ -92,7 +93,7 @@ def test_page_files_and_foreign_requests(window):
 
 def test_page_tap_wait_if_pending_and_shot(window):
     port = window.port
-    snap = poll(port, frame=0)
+    snap = poll(port)
     assert snap["log"] and poll(port, log=snap["log_next"])["log"] == []
     t = next(t for t in snap["texts"] if t["text"] == "Tap me")
     x, y = t["x"] + t["w"] // 2, t["y"] + t["h"] // 2
@@ -159,16 +160,17 @@ def test_stop_leaves_the_app_and_cleans_up(start_serve, make_app, how):
     port = w.port
     assert page(port, "set_paused", paused=True) == OK
     version = poll_until(port, lambda s: s["status"]["paused"])["version"]
-    parked = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    parked.request("GET", f"/poll?since={version}", headers={"Origin": f"http://127.0.0.1:{port}"})
-    # a later request answered: the parked one is in; the paused clock keeps the version
-    assert poll(port)["version"] == version
-    if how == "page":
-        assert page(port, "stop") == OK
-    else:
-        w.proc.send_signal(signal.SIGINT)
-    assert json.loads(parked.getresponse().read())["stopped"] is True
-    parked.close()
+    with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=10)) as parked:
+        parked.request("GET", f"/poll?since={version}", headers={"Origin": f"http://127.0.0.1:{port}"})
+        # tiny_http reads each connection on its own thread: give it time to take the request before close();
+        # the clock is paused, so only the stop can end this poll
+        time.sleep(0.3)
+        assert poll(port)["version"] == version
+        if how == "page":
+            assert page(port, "stop") == OK
+        else:
+            w.proc.send_signal(signal.SIGINT)
+        assert json.loads(parked.getresponse().read())["stopped"] is True
     assert w.wait_exit() == 0, w.errfile.read_text()
     assert w.outfile.read_text() == f"inkemu window: http://127.0.0.1:{port}/ (Ctrl+C or Stop on the page ends it)\n"
     assert not (w.root / "daemon.json").exists()
