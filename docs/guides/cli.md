@@ -55,8 +55,9 @@ Every input advances virtual time by 350 ms.
 
 An open dialog (`ctx.dialog:confirm`, `ctx.input:text`/`edit`, the host's "Leave app?") is drawn as a plate with its
 title, text or field and `Yes`/`No` or `OK`/`Cancel`, so it shows in shots and `texts`. While it is open, input does
-not reach the app (the log says so); tapping a button (`tap-text Yes`) answers it, as do `answer` and `type`;
-`key back` ends an `edit` as Back.
+not reach the app (the log says so), except that a docked `edit` lets pointers above the keyboard and outside its
+`rect`, and the arrow keys, through (see [Differences from the device](../reference/differences.md)); tapping a
+button (`tap-text Yes`) answers it, as do `answer` and `type`; `key back` ends an `edit` as Back.
 
 ## Daemon protocol
 
@@ -90,8 +91,9 @@ Mouse: click = tap, drag = swipe, long press = hold. Arrows = side buttons, Ente
 
 ### Dialogs and shots in the window
 
-The window shows the same dialogs as native Tk dialogs instead. There, and in the page's text field, the submitted
-value replaces an edit's text (it starts prefilled) before the confirm key, while `type` appends to it.
+The window shows the same dialogs as native Tk dialogs instead; it edits in a modal text box and sends no input to
+the app meanwhile. There, and in the page's text field, the submitted value replaces an edit's text (it starts
+prefilled) before the confirm key, while `type` appends to it.
 
 Screenshots differ from the headless ones, which are always PNG. `inkemu window` (still Python, Pillow) writes the
 format the extension names.

@@ -73,7 +73,8 @@ A Lua error does not raise in your test. It is collected in `emu.errors`, so end
 ## Dialogs
 
 An open dialog (`ctx.dialog:confirm`, `ctx.input:text` or `edit`, the host's "Leave app?") is drawn as a plate, so it
-shows in `emu.shot()` and `emu.texts()`. While it is open, input does not reach the app. Answer it with
+shows in `emu.shot()` and `emu.texts()`. While it is open, input does not reach the app, except what a docked `edit`
+lets through (pointers above the keyboard and outside its `rect`, and the arrow keys). Answer it with
 `emu.answer(True)` or `emu.answer(False)`, by tapping a button (`emu.tap_text("Yes")`), or with
 `emu.type_text(text)`, which types into the field and presses the confirm key. The full rules are under
 [Dialogs](cli.md#dialogs).
