@@ -1,3 +1,90 @@
 # Development
 
-Moved here from the README in the next commit.
+How the repository is laid out, how to build and test it, and what CI checks. This page is for working on inkemu
+itself; to use it, start at [Python and pytest](getting-started/python.md).
+
+## How it fits together
+
+The emulator core (Lua, drawing, text, network replay, lock screen) is Rust, the same one the page runs. The CLI, the
+daemon and the MCP server are Rust too; only the window is still Python (Tk).
+
+| Part | What it is |
+| --- | --- |
+| `crates/inkcore` | The emulator core: one app, its Lua state, virtual time and lifecycle. |
+| `crates/inkcore-wasm` | The core for the web page: a small C ABI with JSON commands, built by `scripts/build-web.sh` as an emscripten ES module and wrapped by `web/js/core.js`. |
+| `crates/inkemu` | The native shell around `inkcore` (the app folder and the state directory on disk): the `inkemu` command line, the command daemon and the stdio MCP server (`inkemu-mcp`). |
+| `crates/inkemu-py` | The PyO3 module `inkemu._core`: the native session behind the Python `Emu`, and the entry points of the CLI and the MCP server. |
+| `src/inkemu` | The Python package: `Emu` over `inkemu._core`, [the window](guides/cli.md#the-window), and the `inkemu` and `inkemu-mcp` scripts, which hand every command but `window` to the Rust code in `inkemu._core`. |
+| `web/` | The browser page. |
+
+## Build and test
+
+Building needs a Rust toolchain (rustup) and `curl`. `scripts/vendor-lua.sh` downloads Lua 5.5 with the 32-bit number
+patch into `vendor/`; run it first on a fresh clone, otherwise Cargo cannot resolve the patched crates.
+
+```bash
+scripts/vendor-lua.sh
+cargo test
+uv sync
+uv run pytest
+uv run ruff check && uv run ruff format --check
+uv run python tools/make_images.py    # regenerate the screenshots in docs/images
+```
+
+`INKEMU_DEVICE_FONTS=DIR uv run pytest` also checks text widths against a captured device font: `DIR` holds the three
+BDF files and `device-fonts.json` with widths measured on a reader. Without it that test is skipped.
+
+## The browser page
+
+```bash
+scripts/build-web.sh                 # builds the Wasm core into web/core/ (needs emscripten)
+python3 -m http.server -d web        # then open http://localhost:8000
+node --test 'web/tests/**/*.test.mjs'
+```
+
+## This site
+
+The documentation is an mkdocs-material site in `docs/`, built from the `docs` dependency group:
+
+```bash
+uv run --only-group docs mkdocs serve    # preview at http://127.0.0.1:8000
+scripts/stage-pages.sh OUT_DIR           # the Pages artifact: the emulator at the root, these docs under docs/
+```
+
+`scripts/stage-pages.sh` needs `scripts/build-web.sh` first and builds the site with `--strict`. Some pages include
+files from outside `docs/` as they are: `CHANGELOG.md`, `spec/deviations.md` and `tests/conformance/GAPS.md`.
+
+## Conformance and the contract
+
+The conformance checks and their gaps are on [Conformance](reference/conformance.md). `tools/spec_sync.py` compares
+the official contract with `spec/contract.lock`; when the contract changes, the `spec-sync` skill in
+`.claude/skills/spec-sync/` walks through updating the checks, the deviations and the lock.
+
+## CI
+
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests:
+
+- `lint`: `ruff check` and `ruff format --check`.
+- `test`: `pytest` on Ubuntu and macOS with Python 3.11, 3.12, 3.13 and 3.14.
+- `rust`: `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` for the workspace except `inkemu-py`.
+- `wasm`: builds two `inkcore` examples for `wasm32-unknown-emscripten`, runs them under Node and checks that the Wasm
+  frame hash of the hello app equals the native one.
+- `web`: builds the page's Wasm core, stages the Pages artifact (which builds this site), runs clippy on
+  `inkcore-wasm` and the Node tests of `web/tests`.
+- `package`: builds the wheel and the sdist with maturin, checks them with twine, smoke-tests the wheel in a clean
+  venv (`run`, `serve` with client commands, the `inkemu-mcp` tool list) and imports a build of the sdist.
+
+The other workflows:
+
+- `pages.yml`: on pushes to `main`, builds the Wasm core, stages the site and deploys it to GitHub Pages.
+- `publish.yml`: builds the sdist and the wheels (macOS arm64 and x86_64, manylinux x86_64 and aarch64) and checks
+  them. A `vX.Y.Z` tag publishes them to PyPI, a manual run to TestPyPI; a pull request into `main` only builds and
+  checks.
+- `spec-sync.yml`: every Monday and on demand, compares the official contract with `spec/contract.lock` and opens a
+  `spec-sync` issue when it changed.
+
+## Credits
+
+The API notes come from [omer-faruq-xteink/touch-licorice-apps](https://github.com/omer-faruq-xteink/touch-licorice-apps)
+(`docs/firmware-notes.md`) and kycube/x4pro-emu. MIT licence, see
+[LICENSE](https://github.com/ermakov-oleg/inkemu/blob/main/LICENSE).
