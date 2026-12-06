@@ -146,10 +146,10 @@ def cli(tmp_path, root) -> Callable[..., subprocess.CompletedProcess]:
 
 
 class Serve:
-    """A running `inkemu serve` subprocess."""
+    """A running `inkemu serve` or `inkemu window` subprocess."""
 
-    def __init__(self, proc: subprocess.Popen, root: Path, state: Path, errfile: Path):
-        self.proc, self.root, self.state, self.errfile = proc, root, state, errfile
+    def __init__(self, proc: subprocess.Popen, root: Path, state: Path, errfile: Path, outfile: Path):
+        self.proc, self.root, self.state, self.errfile, self.outfile = proc, root, state, errfile, outfile
 
     @property
     def info(self) -> dict:
@@ -185,26 +185,33 @@ def _kill_daemon_of(root: Path) -> None:
 
 @pytest.fixture
 def start_serve(tmp_path, root) -> Callable[..., Serve]:
-    """`start_serve(app, *extra_args)`: `inkemu serve APP --port 0` with a fresh state by default; killed at teardown."""
+    """`start_serve(app, *extra_args)`: `inkemu serve APP --port 0` with a fresh state by default; killed at teardown.
+
+    `verb="window"` starts `inkemu window APP --no-open` instead."""
     started: list[subprocess.Popen] = []
 
-    def start(app: Path = HELLO, *extra, wait: bool = True, state: str = "state", fresh: bool = True) -> Serve:
+    def start(
+        app: Path = HELLO, *extra, wait: bool = True, state: str = "state", fresh: bool = True, verb: str = "serve"
+    ) -> Serve:
         state_dir = tmp_path / state
-        errfile = tmp_path / ("serve.err" if state == "state" else f"{state}.err")
-        args = ["serve", str(app), "--port", "0", "--state", str(state_dir), "--fixtures", str(tmp_path / "fx")]
-        with errfile.open("w") as err:
+        stem = "serve" if state == "state" else state
+        errfile, outfile = tmp_path / f"{stem}.err", tmp_path / f"{stem}.out"
+        args = [verb, str(app), "--port", "0", "--state", str(state_dir), "--fixtures", str(tmp_path / "fx")]
+        if verb == "window":
+            args.append("--no-open")
+        with errfile.open("w") as err, outfile.open("w") as out:
             proc = subprocess.Popen(
                 [sys.executable, "-m", "inkemu", *args, *(["--fresh"] if fresh else []), *map(str, extra)],
                 env={**os.environ, "INKEMU_STATE_ROOT": str(root)},
                 cwd=tmp_path,
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
+                stdout=out,
                 stderr=err,
             )
         started.append(proc)
         if wait:
             wait_for_daemon_json(root, proc)
-        return Serve(proc, root, state_dir, errfile)
+        return Serve(proc, root, state_dir, errfile, outfile)
 
     yield start
     for proc in started:

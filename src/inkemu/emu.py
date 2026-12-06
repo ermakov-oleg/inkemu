@@ -1,7 +1,6 @@
 """`Emu` over the Rust core (`inkemu._core.Session`), with the 0.1 public API."""
 
 import json
-from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -9,11 +8,6 @@ from typing import Any
 from PIL import Image
 
 from ._core import INSTRUCTION_BUDGET, STORAGE_QUOTA, Session, parse_duration
-
-NET_MODES = ("replay", "record", "live")
-KEYS = ("up", "down", "left", "right", "ok", "back")
-SWIPES = ("left", "right", "up", "down")
-HOLD_MS = 600
 
 
 class Clock:
@@ -79,87 +73,77 @@ class Emu:
         self.fixtures_dir = Path(self._s.fixtures_dir())
         self.secrets_file = Path(self._s.secrets_file())
         self.clock = Clock(self._s)
-        self.on_pending: Callable[[dict], None] | None = None
         self._locale = "en"
-
-    def _run(self, fn: Callable[..., Any], *args) -> Any:
-        """Calls into the core; tells `on_pending` about a dialog that opened meanwhile."""
-        before = self._s.pending_id()
-        try:
-            return fn(*args)
-        finally:
-            if self.on_pending and self._s.pending_id() != before and (p := self.pending) is not None:
-                self.on_pending(p)
 
     # ---- input ------------------------------------------------------------------------------
 
     def pointer(self, phase: str, x: int, y: int) -> None:
-        self._run(self._s.pointer, phase, x, y)
+        self._s.pointer(phase, x, y)
 
     def tap(self, x: int, y: int) -> None:
-        self._run(self._s.tap, x, y)
+        self._s.tap(x, y)
 
     def double_tap(self, x: int, y: int) -> None:
-        self._run(self._s.double_tap, x, y)
+        self._s.double_tap(x, y)
 
     def hold(self, x: int, y: int, ms: int = 800) -> None:
-        self._run(self._s.hold, x, y, ms)
+        self._s.hold(x, y, ms)
 
     def drag(self, points: list[tuple[int, int]], *, duration_ms: int = 300) -> None:
-        self._run(self._s.drag, [tuple(p) for p in points], duration_ms)
+        self._s.drag([tuple(p) for p in points], duration_ms)
 
     def swipe(self, direction: str, *, at: tuple[int, int] = (240, 400), distance: int = 200) -> None:
-        self._run(self._s.swipe, direction, tuple(at), distance)
+        self._s.swipe(direction, tuple(at), distance)
 
     def tap_text(self, text: str) -> None:
-        self._run(self._s.tap_text, text)
+        self._s.tap_text(text)
 
     def key(self, name: str) -> None:
-        self._run(self._s.key, name)
+        self._s.key(name)
 
     def type_text(self, text: str) -> None:
         """Answer a pending `input:text` with OK, or type into a pending `input:edit` and press the confirm key.
 
         A newline is the confirm key too; with `enter = "newline"` it inserts a line break and the edit stays open.
         """
-        self._run(self._s.type_text, str(text))
+        self._s.type_text(str(text))
 
     def submit_text(self, text: str) -> None:
         """Submit a text field: answer a pending `input:text` with `text`, or replace a pending `input:edit`'s text
         with it and press the confirm key."""
-        self._run(self._s.submit_text, str(text))
+        self._s.submit_text(str(text))
 
     def answer(self, ok: bool) -> None:
         """Answer the pending dialog: confirm yes/no, leave yes/no, text OK/cancel, edit confirm key/Back."""
-        self._run(self._s.answer, bool(ok))
+        self._s.answer(bool(ok))
 
     # ---- time and lifecycle -----------------------------------------------------------------
 
     def wait(self, ms: int | str) -> None:
         """Jump the clock forward: timers fire and `clock:now().revision` changes."""
-        self._run(self._s.wait, parse_duration(ms) if isinstance(ms, str) else int(ms))
+        self._s.wait(parse_duration(ms) if isinstance(ms, str) else int(ms))
 
     def advance(self, ms: int) -> None:
         """Let real time pass (the window's ticks): like `wait`, but `clock:now().revision` stays."""
-        self._run(self._s.advance, int(ms))
+        self._s.advance(int(ms))
 
     def leave(self) -> None:
-        self._run(self._s.leave)
+        self._s.leave()
 
     def restart(self) -> None:
-        self._run(self._s.restart)
+        self._s.restart()
 
     def reload(self) -> None:
-        self._run(self._s.reload)
+        self._s.reload()
 
     def lock(self) -> None:
-        self._run(self._s.lock)
+        self._s.lock()
 
     def unlock(self) -> None:
-        self._run(self._s.unlock)
+        self._s.unlock()
 
     def resume(self) -> None:
-        self._run(self._s.resume)
+        self._s.resume()
 
     # ---- screen -----------------------------------------------------------------------------
 
@@ -275,8 +259,8 @@ class Emu:
 
     def lua_exec(self, code: str) -> None:
         """Run Lua code in the app's state under the instruction budget."""
-        self._run(self._s.lua_exec, code)
+        self._s.lua_exec(code)
 
     def lua_eval(self, code: str) -> Any:
         """Run Lua code in the app's state under the instruction budget; its first result as plain Python data."""
-        return json.loads(self._run(self._s.lua_eval, code))
+        return json.loads(self._s.lua_eval(code))

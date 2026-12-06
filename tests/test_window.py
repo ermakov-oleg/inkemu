@@ -1,379 +1,169 @@
-import contextlib
-import io
-import queue
+"""`inkemu window` black-box: HTTP exactly as the page speaks it, processes and files."""
+
+import http.client
+import json
+import signal
+import threading
 import time
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
+from urllib.parse import urlencode
 
 import pytest
 
-tk = pytest.importorskip("tkinter")
-
-from inkemu import daemon, window  # noqa: E402
-
 HELLO = Path(__file__).resolve().parent.parent / "examples" / "hello"
+OK = {"ok": True, "error": None}
+SAME_ORIGIN = object()
+
+
+def request(port, method, path, body=None, *, host=None, origin=SAME_ORIGIN):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    try:
+        c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        c.putheader("Host", host or f"127.0.0.1:{port}")
+        if origin is SAME_ORIGIN:
+            origin = f"http://127.0.0.1:{port}"
+        if origin is not None:
+            c.putheader("Origin", origin)
+        data = b""
+        if body is not None:
+            data = json.dumps(body).encode()
+            c.putheader("Content-Type", "application/json")
+            c.putheader("Content-Length", str(len(data)))
+        c.endheaders(data)
+        r = c.getresponse()
+        return r.status, r.headers, r.read()
+    finally:
+        c.close()
+
+
+def page(port, cmd, **args) -> dict:
+    status, _, body = request(port, "POST", "/cmd", {"page": True, "cmd": cmd, "args": args})
+    assert status == 200, body
+    return json.loads(body)
+
+
+def poll(port, **query) -> dict:
+    status, _, body = request(port, "GET", "/poll?" + urlencode({k: v for k, v in query.items() if v is not None}))
+    assert status == 200, body
+    return json.loads(body)
+
+
+def poll_until(port, pred: Callable[[dict], bool], *, frame=None, timeout: float = 10) -> dict:
+    """Polls until `pred` holds: the first poll answers at once, the next ones wait for a new version."""
+    deadline = time.monotonic() + timeout
+    snap = poll(port, frame=frame)
+    while not pred(snap):
+        assert time.monotonic() < deadline, f"no matching snapshot within {timeout} s: {snap['status']}"
+        snap = poll(port, since=snap["version"], frame=frame)
+    return snap
+
+
+def when(snap) -> datetime:
+    return datetime.fromisoformat(snap["status"]["time"])
+
+
+def shows(snap, text) -> bool:
+    return any(t["text"] == text for t in snap["texts"])
 
 
 @pytest.fixture
-def make_window(emu_factory):
-    apps = []
-
-    def make(app_dir=HELLO, control=None):
-        try:
-            root = tk.Tk()
-        except tk.TclError as e:
-            pytest.skip(f"no display: {e}")
-        app = window.build_window(emu_factory(app_dir), control, root)
-        apps.append(app)
-        root.update()
-        return app
-
-    yield make
-    for a in apps:
-        with contextlib.suppress(tk.TclError):
-            a.root.destroy()
+def window(start_serve):
+    return start_serve(HELLO, verb="window")
 
 
-def click(app, x, y):
-    ev = SimpleNamespace(x=x, y=y)
-    app.on_press(ev)
-    app.on_release(ev)
-    app.root.update()
+def test_page_files_and_foreign_requests(window):
+    port = window.port
+    status, headers, body = request(port, "GET", "/")
+    assert status == 200 and b'<html lang="en" data-backend="daemon">' in body
+    assert headers["Cache-Control"] == "no-store"
+    status, headers, body = request(port, "GET", "/js/app.js")
+    assert status == 200 and headers["Content-Type"] == "text/javascript; charset=utf-8" and body
+
+    status, _, body = request(port, "GET", "/", host=f"evil.example:{port}")
+    assert status == 403 and json.loads(body)["error"] == "bad Host header"
+    for method, path, cmd in [("GET", "/poll", None), ("POST", "/cmd", {"page": True, "cmd": "lock", "args": {}})]:
+        status, _, body = request(port, method, path, cmd, origin="http://evil.example")
+        assert status == 403 and json.loads(body)["error"] == "cross-origin requests are not allowed"
+    assert not poll(port)["status"]["locked"]
 
 
-def key(app, name):
-    app.on_key(SimpleNamespace(keysym=name))
-    app.root.update()
+def test_page_tap_wait_if_pending_and_shot(window):
+    port = window.port
+    snap = poll(port, frame=0)
+    t = next(t for t in snap["texts"] if t["text"] == "Tap me")
+    x, y = t["x"] + t["w"] // 2, t["y"] + t["h"] // 2
+    assert page(port, "pointer", phase="down", x=x, y=y) == OK
+    assert page(port, "pointer", phase="up", x=x, y=y) == OK
+    tapped = poll_until(port, lambda s: shows(s, "Taps: 1") and s["frame"] is not None, frame=snap["frame"]["seq"])
+    assert tapped["frame"]["seq"] != snap["frame"]["seq"] and tapped["frame"]["bits"] != snap["frame"]["bits"]
+    assert not tapped["status"]["paused"] and not tapped["frozen"]
+
+    assert page(port, "wait", ms=60_000) == OK
+    jumped = poll_until(port, lambda s: when(s) - when(tapped) >= timedelta(minutes=1))
+    assert when(jumped) - when(tapped) < timedelta(minutes=1, seconds=10)
+
+    assert page(port, "lock", if_pending=["confirm"]) == {**OK, "skipped": True}
+    assert not poll(port)["status"]["locked"]
+
+    r = page(port, "shot")
+    shot = Path(r["shot"])
+    assert r == {**OK, "shot": str(shot)}
+    assert shot.parent.resolve() == (window.state / "shots").resolve() and shot.suffix == ".png"
+    assert shot.read_bytes().startswith(b"\x89PNG")
 
 
-def test_click_tap_me(make_window):
-    app = make_window()
-    item = next(t for t in app.emu.texts() if t["text"] == "Tap me")
-    click(app, item["x"] + item["w"] // 2, item["y"] + item["h"] // 2)
-    assert app.emu.has_text("Taps: 1")
-    assert "net replay" in app.status.cget("text")
+def test_real_time_runs_and_a_remote_verb_freezes_it(window, cli):
+    port = window.port
+    first = poll(port)
+    assert first["window"] is True and not first["frozen"] and not first["status"]["paused"]
+    poll_until(port, lambda s: when(s) > when(first))
+
+    assert cli("texts").returncode == 0
+    frozen = poll_until(port, lambda s: s["frozen"])
+    assert frozen["status"]["paused"]
+    time.sleep(1.1)  # past a second boundary, where running time would bump the version
+    still = poll(port)
+    assert (still["version"], still["status"]["time"]) == (frozen["version"], frozen["status"]["time"])
+
+    assert page(port, "set_paused", paused=False) == OK
+    resumed = poll_until(port, lambda s: not s["frozen"] and not s["status"]["paused"])
+    poll_until(port, lambda s: when(s) > when(resumed))
 
 
-def test_keys_clock_pause_lock(make_window):
-    app = make_window()
-    t0 = app.emu.clock.ms
-    key(app, "bracketright")
-    assert app.emu.clock.ms - t0 >= 60_000
-    key(app, "braceright")
-    assert app.emu.clock.ms - t0 >= 3_660_000
-    key(app, "p")
-    assert app.emu.paused and "paused" in app.status.cget("text")
-    key(app, "l")
-    assert app.emu.locked
-    key(app, "L")
-    assert not app.emu.locked
-    key(app, "r")
-    assert app.emu.running
-
-
-def test_screenshot_key(make_window):
-    app = make_window()
-    key(app, "s")
-    assert list((app.emu.state_dir / "shots").glob("*.png"))
-
-
-@pytest.mark.allow_errors
-def test_lua_error_shows_in_status_not_raised(make_window, make_app):
-    app = make_window(make_app("error('boom')"))
-    click(app, 10, 10)
-    key(app, "Return")
-    assert "error:" in app.status.cget("text") and "boom" in app.status.cget("text")
-
-
-ASKING = """
-res = 'none'
-function on_input(c, e)
-  if e.phase == 'up' and e.key == 'ok' then
-    %s
-  end
-  return true
-end
-function on_draw(c, g) g:clear(0); g:text(0, 0, 'res ' .. res) end
-"""
-
-
-def test_pending_dialog_is_deferred_and_blocks_input(make_window, make_app, monkeypatch):
-    app = make_window(
-        make_app(
-            ASKING
-            % (
-                "c.dialog:confirm({title='Sure', text='Really?'}, function(c, ok) res = tostring(ok); c:invalidate() end)"
-            )
-        )
+def test_second_window_for_the_same_app_reports_the_running_one(window, cli, tmp_path):
+    info = window.info
+    r = cli(
+        "window", HELLO, "--no-open", "--port", "0", "--state", window.state, "--fixtures", tmp_path / "fx", timeout=20
     )
-    asked = []
-    monkeypatch.setattr(window, "ask_yes_no", lambda parent, title, text: asked.append((title, text)) or True)
-    app.on_key(SimpleNamespace(keysym="Return"))
-    assert app.emu.pending and not asked  # opened from after_idle, not inside the Lua callback
-    app.on_key(SimpleNamespace(keysym="Escape"))  # swallowed while the dialog is pending
-    assert app.emu.pending
-    app.root.update()
-    assert asked == [("Sure", "Really?")]
-    assert app.emu.pending is None and app.emu.has_text("res true")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == f"inkemu window: http://127.0.0.1:{info['port']}/ (already running, pid {info['pid']})\n"
+    assert window.proc.poll() is None and window.info == info
+    assert poll(info["port"])["stopped"] is False
 
 
-def test_text_dialog_types_answer(make_window, make_app, monkeypatch):
-    app = make_window(
-        make_app(ASKING % ("c.input:text({title='Name', text=''}, function(c, s) res = s; c:invalidate() end)"))
-    )
-    monkeypatch.setattr(window, "ask_string", lambda parent, title, text, initial: "Привет")
-    key(app, "Return")
-    app.root.update()
-    assert app.emu.has_text("res Привет")
+LEAVING = "function on_leave(c) c.storage:write('left', 'yes'); c.state.left = 'yes' end\n"
 
 
-def test_edit_dialog_replaces_the_prefilled_text(make_window, make_app, monkeypatch):
-    app = make_window(
-        make_app(
-            ASKING
-            % (
-                "c.input:edit({title='Note', text='hi', on_end=function(c, s, how) res = s .. ':' .. how; c:invalidate() end})"
-            )
-        )
-    )
-    monkeypatch.setattr(window, "ask_string", lambda parent, title, text, initial: initial + "!")
-    key(app, "Return")
-    app.root.update()
-    assert app.emu.pending is None and app.emu.has_text("res hi!:enter"), "the prefilled text is not doubled"
-
-
-def test_text_dialog_cancel(make_window, make_app, monkeypatch):
-    app = make_window(
-        make_app(ASKING % ("c.input:text({title='Name', text=''}, function(c, s) res = s; c:invalidate() end)"))
-    )
-    monkeypatch.setattr(window, "ask_string", lambda parent, title, text, initial: None)
-    key(app, "Return")
-    app.root.update()
-    assert app.emu.pending is None and app.emu.has_text("res none")
-
-
-def test_control_pump_runs_on_main_thread_and_freezes_clock(make_window):
-    calls = []
-    control = SimpleNamespace(stopped=False, pump=lambda: calls.append(1) or 0)
-    app = make_window(control=control)
-    for _ in range(2):
-        app.root.update()
-        app.root.after(80)
-    app.root.update()
-    assert calls and not app.emu.paused  # nothing ran: the clock keeps going
-
-    d = daemon.Daemon(app.emu, port=0)
-    try:
-        app.control = d
-        reply = queue.Queue(1)
-        d.queue.put(("tap-text", {"text": "Tap me"}, reply))
-        d.queue.put(("tap-text", {"text": "missing"}, queue.Queue(1)))
-        for _ in range(3):
-            app.root.update()
-            app.root.after(80)
-        app.root.update()
-        assert reply.get_nowait()["ok"]
-        assert app.emu.has_text("Taps: 1")
-        assert app.emu.paused and app.remote_frozen
-        assert "paused (remote)" in app.status.cget("text")
-        d.queue.put(("resume", {}, queue.Queue(1)))
-        for _ in range(2):
-            app.root.update()
-            app.root.after(80)
-        assert not app.emu.paused and not app.remote_frozen
-    finally:
-        d.close()
-
-
-def test_stop_command_closes_window_and_saves_state(make_window):
-    app = make_window()
-    d = daemon.Daemon(app.emu, port=0)
-    try:
-        app.control = d
-        app.root.after(window.CONTROL_POLL_MS, app._poll_control)
-        q = queue.Queue(1)
-        d.queue.put(("stop", {}, q))
-        for _ in range(4):
-            try:
-                app.root.update()
-            except tk.TclError:
-                break
-            time.sleep(0.08)
-        assert q.get_nowait()["ok"] and d.stopped
-        assert app._closed and not app.emu.running
-    finally:
-        d.close()
-
-
-GESTURES = """
-res = 'none'
-function on_input(c, e)
-  if e.type == 'pointer' and e.phase == 'up' then res = tostring(e.gesture); c:invalidate() end
-  return true
-end
-function on_draw(c, g) g:clear(0); g:text(0, 0, 'res ' .. res) end
-"""
-
-
-def real_wait(app, seconds):
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        app.root.update()
-        time.sleep(0.01)
-
-
-@pytest.mark.parametrize("paused", [False, True])
-def test_real_hold_is_long_not_tap(make_window, make_app, paused):
-    app = make_window(make_app(GESTURES))
-    if paused:
-        key(app, "p")
-    ev = SimpleNamespace(x=100, y=100)
-    app.on_press(ev)
-    real_wait(app, 1.0)
-    app.on_release(ev)
-    assert app.emu.has_text("res long")
-
-
-def test_real_time_ticks_keep_the_clock_revision_and_minute_keys_change_it(make_window):
-    app = make_window()
-    rev = "return ctx.clock:now().revision"
-    before, start_ms = app.emu.lua_eval(rev), app.emu.lua_eval("return ctx.clock:millis()")
-    real_wait(app, 0.3)
-    app._advance()
-    assert app.emu.lua_eval("return ctx.clock:millis()") > start_ms
-    assert app.emu.lua_eval(rev) == before
-    key(app, "bracketright")
-    assert app.emu.lua_eval(rev) == before + 1
-    key(app, "braceright")
-    assert app.emu.lua_eval(rev) == before + 2
-
-
-def test_close_leaves_and_persists_state(make_window, make_app, emu_factory):
-    src = """
-function on_load(c) c.state.n = (c.state.n or 0) + 1 end
-function on_leave(c) c.state.left = true end
-function on_draw(c, g) g:clear(0); g:text(0, 0, 'n ' .. c.state.n .. ' left ' .. tostring(c.state.left)) end
-"""
-    app = make_window(make_app(src))
-    app.close()
-    assert not app.emu.running
-    assert emu_factory(app.emu.app_dir).has_text("n 2 left true")
-
-
-def test_no_pointer_reaches_emulator_while_pending(make_window, make_app, monkeypatch):
-    app = make_window(
-        make_app("""
-function on_input(c, e)
-  if e.type == 'pointer' and e.phase == 'down' then
-    c.dialog:confirm({title='T', text='x'}, function() end)
-  end
-  return true
-end
-function on_draw(c, g) g:clear(0) end
-""")
-    )
-    app.on_press(SimpleNamespace(x=5, y=5))
-    assert app.emu.pending and app._down
-    calls = []
-    monkeypatch.setattr(app.emu, "pointer", lambda *a: calls.append(a))
-    app._fire_hold(5, 5)
-    app.on_motion(SimpleNamespace(x=9, y=9))
-    app.on_release(SimpleNamespace(x=9, y=9))
-    assert calls == []
-    monkeypatch.setattr(window, "ask_yes_no", lambda *a: True)
-    app._down = True  # release lost to the dialog grab
-    app.root.update()
-    assert not app._down
-    app._fire_hold(5, 5)
-    assert calls == []
-
-
-def test_window_frame_has_no_dialog_plate(make_window, make_app, monkeypatch):
-    app = make_window(make_app(ASKING % "c.dialog:confirm({title='Sure', text='Really?'}, function() end)"))
-    monkeypatch.setattr(window, "ask_yes_no", lambda *a: False)
-    app.on_key(SimpleNamespace(keysym="Return"))
-    assert app.emu.pending
-    app.refresh()
-    plain = io.BytesIO()
-    app.emu.shot(dialog=False).convert("L").save(plain, "PNG")
-    assert app._frame_png == plain.getvalue()  # the Tk dialog is the only rendering of it
-    assert "Yes" in [t["text"] for t in app.emu.texts()]  # remote clients still see it
-
-
-def test_status_says_stopped(make_window):
-    app = make_window()
-    assert "stopped" not in app.status_text()
-    app.emu.leave()
-    assert "stopped (R to restart)" in app.status_text()
-    app.emu.lock()
-    assert "stopped" not in app.status_text() and "locked" in app.status_text()
-
-
-def test_stale_tk_dialog_does_not_answer_a_newer_one(make_window, make_app, monkeypatch):
-    app = make_window(
-        make_app(
-            ASKING
-            % (
-                "c.dialog:confirm({title='A', text='first'}, function(c, ok) res = 'A ' .. tostring(ok); c:invalidate() end)"
-            )
-        )
-    )
-    emu = app.emu
-
-    def user_slow_to_click(parent, title, text):
-        emu.answer(False)  # a remote `answer` resolves A while its Tk dialog is still open
-        emu.lua_exec("ctx.dialog:confirm({title='B', text='second'}, function(c, ok) res = 'B ' .. tostring(ok) end)")
-        monkeypatch.setattr(window, "ask_yes_no", lambda *a: False)  # later dialogs: leave B unanswered by clicks
-        return True
-
-    monkeypatch.setattr(window, "ask_yes_no", user_slow_to_click)
-    app.on_key(SimpleNamespace(keysym="Return"))
-    app._open_dialog()
-    assert emu.has_text("res A false")
-    assert any("already answered" in ln for ln in emu.log)
-
-
-def test_tk_dialog_answered_remotely_without_a_successor_is_dropped(make_window, make_app, monkeypatch):
-    app = make_window(
-        make_app(
-            ASKING
-            % (
-                "c.dialog:confirm({title='A', text='first'}, function(c, ok) res = 'A ' .. tostring(ok); c:invalidate() end)"
-            )
-        )
-    )
-    emu = app.emu
-
-    def user_slow_to_click(parent, title, text):
-        emu.answer(False)
-        return True
-
-    monkeypatch.setattr(window, "ask_yes_no", user_slow_to_click)
-    app.on_key(SimpleNamespace(keysym="Return"))
-    app._open_dialog()
-    assert emu.has_text("res A false") and not app.problem
-    assert any("already answered" in ln for ln in emu.log)
-
-
-def test_ctrl_c_closes_the_window_cleanly(emu_factory, monkeypatch):
-    import os
-    import signal
-
-    try:
-        tk.Tk().destroy()
-    except tk.TclError as e:
-        pytest.skip(f"no display: {e}")
-    emu = emu_factory(HELLO)
-    real = window.build_window
-
-    def build(e, control=None):
-        a = real(e, control)
-        a.root.after(200, lambda: os.kill(os.getpid(), signal.SIGINT))
-        a.root.after(5000, a.root.destroy)  # safety net: without the handler the loop would never end
-        return a
-
-    monkeypatch.setattr(window, "build_window", build)
-    before = signal.getsignal(signal.SIGINT)
-    window.run_window(emu)
-    assert not emu.running  # closed through close() -> leave(), not the safety net
-    assert signal.getsignal(signal.SIGINT) is before
+@pytest.mark.parametrize("how", ["page", "sigint"])
+def test_stop_leaves_the_app_and_cleans_up(start_serve, make_app, how):
+    w = start_serve(make_app(LEAVING), verb="window")
+    port = w.port
+    if how == "page":
+        assert page(port, "set_paused", paused=True) == OK
+        version = poll_until(port, lambda s: s["status"]["paused"])["version"]
+        last: dict = {}
+        waiting = threading.Thread(target=lambda: last.update(poll(port, since=version)))
+        waiting.start()
+        time.sleep(0.3)  # the poll is parked on the stable version before the stop
+        assert page(port, "stop") == OK
+        waiting.join(10)
+        assert last["stopped"] is True
+    else:
+        w.proc.send_signal(signal.SIGINT)
+    assert w.wait_exit() == 0, w.errfile.read_text()
+    assert w.outfile.read_text() == f"inkemu window: http://127.0.0.1:{port}/ (Ctrl+C or Stop on the page ends it)\n"
+    assert not (w.root / "daemon.json").exists()
+    assert (w.state / "files" / "left").read_text() == "yes"
+    assert json.loads((w.state / "state.json").read_text(encoding="utf-8"))["left"] == "yes"

@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # the runners' python.org builds bring Tk 8.6, which segfaults the window tests on macOS 26
-  UV_PYTHON_PREFERENCE: only-managed
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -46,12 +42,7 @@ jobs:
           python-version: ${{ matrix.python }}
           enable-cache: true
       - run: uv sync --locked
-      - name: pytest (Linux, under Xvfb so the Tk window tests run)
-        if: runner.os == 'Linux'
-        run: xvfb-run -a uv run --locked pytest -rs
-      - name: pytest
-        if: runner.os != 'Linux'
-        run: uv run --locked pytest -rs
+      - run: uv run --locked pytest -rs
 
   rust:
     runs-on: ubuntu-latest
@@ -134,7 +125,7 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/venv/bin/python" target/wheels/*.whl
           cd "$RUNNER_TEMP"
           venv/bin/inkemu --help
-          venv/bin/python -c "import inkemu.window, inkemu._core"
+          venv/bin/python -c "import inkemu._core"
           venv/bin/inkemu run hello --fresh --out run --steps "tap-text 'Tap me'; texts" | tee out.txt
           grep -q "Taps: 1" out.txt
           export INKEMU_STATE_ROOT="$RUNNER_TEMP/root"
@@ -146,6 +137,12 @@ jobs:
           grep -q "Taps: 1" texts.txt
           venv/bin/inkemu stop
           wait "$SERVE"
+          venv/bin/inkemu window hello --no-open --port 0 --fresh &
+          WINDOW=$!
+          for _ in $(seq 100); do PORT=$(jq -er 'select(.port > 0).port' root/daemon.json 2>/dev/null) && break; sleep 0.1; done
+          curl -fsS -H "Host: 127.0.0.1:$PORT" "http://127.0.0.1:$PORT/" | grep -q data-backend
+          venv/bin/inkemu stop
+          wait "$WINDOW"
           printf '%s\n' \
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
             '{"jsonrpc":"2.0","method":"notifications/initialized"}' \

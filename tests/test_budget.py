@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-from inkemu import Emu, daemon
+from inkemu import Emu
 
 LOOP = "while true do end"
 BUDGET_MSG = "callback exceeded the instruction budget"
@@ -103,12 +105,12 @@ def test_load_is_absent(make_app, emu_factory):
     )
 
 
-@pytest.mark.allow_errors
-def test_daemon_survives_runaway_and_stops(make_app, emu_factory):
-    emu = emu_factory(make_app(f"function on_input(c, ev) {LOOP} end\nfunction on_draw(c, g) g:text(0, 0, 'hi') end\n"))
-    r = daemon.execute(emu, "tap-text", {"text": "hi"})
+def test_daemon_survives_runaway_and_stops(make_app, start_serve, cli):
+    s = start_serve(make_app(f"function on_input(c, ev) {LOOP} end\nfunction on_draw(c, g) g:text(0, 0, 'hi') end\n"))
+    r = json.loads(cli("tap-text", "hi").stdout)
     assert r["ok"] and BUDGET_MSG in r["errors"][0]
-    assert daemon.execute(emu, "stop")["ok"]
+    assert cli("stop").returncode == 0
+    assert s.wait_exit() == 1
 
 
 def test_strict_globals_metatable_does_not_break_callbacks(make_app, emu_factory):

@@ -1,4 +1,4 @@
-// The page: loads apps, sends input to the worker, draws its frames. Input semantics follow src/inkemu/window.py.
+// The page: loads apps, sends input to the worker, draws its frames.
 import { parseGitHubUrl, parseShareParams, shareUrl, resolveAndList, loadGitHubApp } from './github.js';
 import { fromZip, fromDirectoryHandle, fromFileList } from './sources.js';
 import { PointerInput } from './pointer.js';

@@ -90,20 +90,6 @@ def test_confirm_yes_no(make_app, emu_factory):
     assert emu.has_text("res true")
 
 
-def test_on_pending_hook(make_app, emu_factory):
-    seen = []
-    app = make_app(
-        "function on_load(c) end\nfunction on_input(c, e) if e.phase == 'up' and e.key == 'ok' then c.dialog:confirm({title='T', text='x'}, function() end) end return e.key ~= 'back' end\n"
-    )
-    emu = emu_factory(app)
-    emu.on_pending = seen.append
-    emu.key("ok")
-    assert seen == [{"kind": "confirm", "title": "T", "text": "x"}]
-    emu.answer(False)
-    emu.key("back")
-    assert seen[-1]["kind"] == "leave"
-
-
 def test_answer_or_type_text_without_pending(make_app, emu_factory):
     emu = emu_factory(make_app("function on_load(c) end\n"))
     with pytest.raises(RuntimeError):
