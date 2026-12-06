@@ -30,11 +30,14 @@ and option is in [CLI and daemon](../guides/cli.md).
 
 ## Your first test
 
-The same app in a pytest test, with the network answered from recorded fixtures:
+A pytest test for an app that fetches data (`apps/weather` stands for your own app), with the network answered from
+recorded fixtures. Record the real answers once:
 
 ```bash
 inkemu run apps/weather --net record --steps "wait 5s"    # once: real requests saved to tests/fixtures/<app_id>/net/
 ```
+
+Then the test replays them:
 
 ```python
 from inkemu import Emu
