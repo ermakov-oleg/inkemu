@@ -29,6 +29,10 @@ jobs:
               exit 1
             fi
           done
+          if [ "$(grep -c "version = \"=${GITHUB_REF_NAME#v}\", path = \"crates/" Cargo.toml)" != 2 ]; then
+            echo "::error::the inkcore and inkemu pins in [workspace.dependencies] are not =${GITHUB_REF_NAME#v}"
+            exit 1
+          fi
       - uses: PyO3/maturin-action@v1
         with:
           command: sdist
@@ -94,23 +98,48 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  crates:
+  crates-check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2.8.1
-      # without a token cargo stops before the upload; on a tag the token comes from crates.io trusted publishing
-      - if: github.event_name != 'push' || github.ref_type != 'tag'
-        run: cargo publish --workspace --dry-run --locked
-      - if: github.event_name == 'push' && github.ref_type == 'tag'
+      # packs and builds the four crates in order against a local registry; uploads nothing
+      - run: cargo publish --workspace --dry-run --locked
+
+  crates:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [check, crates-check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      # the Lua forks keep their version across inkemu releases, and a rerun finds the rest already there
+      - name: crates whose version is not on crates.io yet
+        id: todo
+        run: |
+          todo=""
+          for name in inkcore-mlua-sys inkcore-mlua inkcore inkemu; do
+            version="$(cargo metadata --no-deps --format-version 1 --locked \
+              | jq -r --arg n "$name" '.packages[] | select(.name == $n) | .version')"
+            if curl -fsS "https://index.crates.io/${name:0:2}/${name:2:2}/$name" 2>/dev/null \
+              | jq -e --arg v "$version" 'select(.vers == $v)' > /dev/null; then
+              echo "$name $version is on crates.io"
+            else
+              todo="$todo $name"
+            fi
+          done
+          echo "crates=${todo# }" >> "$GITHUB_OUTPUT"
+      - if: steps.todo.outputs.crates != ''
         uses: rust-lang/crates-io-auth-action@v1
         id: crates-io-auth
-      - if: github.event_name == 'push' && github.ref_type == 'tag'
-        run: cargo publish --workspace --locked
+      - if: steps.todo.outputs.crates != ''
+        run: for name in $CRATES; do cargo publish -p "$name" --locked; done
         env:
+          CRATES: ${{ steps.todo.outputs.crates }}
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
 
   pypi:

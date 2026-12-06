@@ -107,7 +107,7 @@ The other workflows:
 - `publish.yml`: builds the sdists and wheels of `inkemu` and `inkemu-cli` (macOS arm64 and x86_64, manylinux
   x86_64 and aarch64), checks them and runs `cargo publish --workspace --dry-run`. A `vX.Y.Z` tag (it must match the
   versions in `pyproject.toml` and `Cargo.toml`) publishes both packages to PyPI, the four crates to crates.io
-  (`inkcore-mlua-sys`, `inkcore-mlua`, `inkcore`, `inkemu`; trusted publishing) and a GitHub release with the
+  (`inkcore-mlua-sys`, `inkcore-mlua`, `inkcore`, `inkemu`, skipping versions already there; trusted publishing) and a GitHub release with the
   binaries taken from the `inkemu-cli` wheels. A manual run uploads to TestPyPI; a pull request into `main` only
   builds and checks.
 - `spec-sync.yml`: every Monday and on demand, compares the official contract with `spec/contract.lock` and opens a

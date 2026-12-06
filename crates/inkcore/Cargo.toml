@@ -8,6 +8,8 @@ description = "Core of inkemu: the Xteink X4 Pro InkApp Lua host (Lua 5.5 with 3
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
+# the tests and examples read fixtures from the repository root
+exclude = ["tests/", "examples/"]
 
 [dependencies]
 crc32fast = "1"
