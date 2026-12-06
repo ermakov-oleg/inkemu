@@ -1283,17 +1283,12 @@ mod tests {
             assert_eq!(String::from_utf8(body).unwrap(), marked, "{path}");
         }
         let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web");
-        for (name, ct) in [
-            ("style.css", "text/css; charset=utf-8"),
-            ("js/app.js", "text/javascript; charset=utf-8"),
-            ("js/core.js", "text/javascript; charset=utf-8"),
-            ("js/github.js", "text/javascript; charset=utf-8"),
-            ("js/net.js", "text/javascript; charset=utf-8"),
-            ("js/pointer.js", "text/javascript; charset=utf-8"),
-            ("js/sources.js", "text/javascript; charset=utf-8"),
-            ("js/worker.js", "text/javascript; charset=utf-8"),
-            ("vendor/fflate.mjs", "text/javascript; charset=utf-8"),
-        ] {
+        for name in web_assets::names().filter(|n| *n != "index.html") {
+            let ct = if name.ends_with(".css") {
+                "text/css; charset=utf-8"
+            } else {
+                "text/javascript; charset=utf-8"
+            };
             for path in [format!("/{name}"), format!("/{name}?v=1")] {
                 let origin = format!("http://127.0.0.1:{port}");
                 let (code, head, body) = request(port, "GET", &path, &[("Origin", &origin)], b"");
@@ -1458,7 +1453,17 @@ mod tests {
             let info = read_info(&watch).unwrap();
             let (v, _) = poll(port, "");
             let version = v["version"].as_u64().unwrap();
-            let waiting = thread::spawn(move || poll(port, &format!("?since={version}")));
+            // real time may bump the version before the stop: poll on until the stopped answer
+            let waiting = thread::spawn(move || {
+                let mut since = version;
+                loop {
+                    let (v, took) = poll(port, &format!("?since={since}"));
+                    if v["stopped"] == json!(true) {
+                        return (v, took);
+                    }
+                    since = v["version"].as_u64().unwrap();
+                }
+            });
             thread::sleep(Duration::from_millis(300));
             let stop = page_post(port, "stop", json!({}));
             (info, v, stop, waiting.join().unwrap())

@@ -21,6 +21,12 @@ const FILES: &[(&str, &[u8])] = page_files![
     "vendor/fflate.mjs",
 ];
 
+/// The `web/`-relative paths of the embedded files.
+#[cfg(test)]
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    FILES.iter().map(|(name, _)| *name)
+}
+
 const INDEX: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/index.html"));
 const LANG: &str = r#"<html lang="en">"#;
 
