@@ -3,14 +3,14 @@
 What the emulated firmware API 2.33 offers an app, as inkemu implements it. Where inkemu departs from the device, see [Differences from the device](differences.md).
 
 inkemu emulates firmware API 2.33, build 26112001 (`ctx.device.firmware` is `XT Licorice 26112001`, `model`
-`x4_pro`, `name` `book`), as inventoried on a reader. A manifest asking for a higher `api` is refused. `Emu(firmware_api=...)` only affects that manifest check and
+`x4_pro`, `name` `book`). A manifest asking for a higher `api` is refused. `Emu(firmware_api=...)` only affects that manifest check and
 `ctx.api`; the API surface is always 2.33.
 
 ## Callbacks and lifecycle
 
 Callbacks: `on_load`, `on_resume`, `on_draw(ctx, g)`, `on_input(ctx, ev)` (pointer taps, double taps, swipes and
-holds; side-button keys), `on_tick`, `on_leave`. A `lockscreen` block in the manifest runs its own entry file as
-in §15: one short session on lock (`ctx.lock.reason` is `"first"`) and one on every wake (`"timer"`). Wakes come at
+holds; side-button keys), `on_tick`, `on_leave`. A `lockscreen` block in the manifest runs its own entry file:
+one short session on lock (`ctx.lock.reason` is `"first"`) and one on every wake (`"timer"`). Wakes come at
 the next whole multiple of `interval_sec` in local time (60 wakes on the minute); `interval_sec` defaults to 60 and,
 like `net_interval_sec`, is clamped to 30..3600. `ctx.lock` has `reason`, `elapsed_sec` (since the previous
 lock-screen present), `interval_sec`, `net`, `set_interval` (an integer 30..3600 for the sleeps after this session,
@@ -34,16 +34,16 @@ for.
 
 ## Shapes and images
 
-Shapes and images, as in the contract (§6):
+Shapes and images, as in the contract:
 
 - `polyline` takes 2 to 128 points and `polygon` 3 to 128, as a flat `{x1, y1, x2, y2, ...}` array (inkemu also
   takes 0.1's `{x, y}` and `{x = , y = }` points). Fewer points or an odd array is `nil, "invalid_argument"`; more
-  than 128 points is `nil, "limit_exceeded"`, as on the reader (deviation D2; the contract says `invalid_argument`).
+  than 128 points is `nil, "limit_exceeded"`, as on the reader (the contract says `invalid_argument`).
 - `polygon` fills the pixels whose centre is inside it by the even-odd rule, closed from the last point to the
-  first, with no outline; without `fill` it is the closed `polyline`. As measured on firmware 26112001, a point
-  `(x, y)` stands for the centre of pixel `(x, y)`, as the ends of a `line` do (deviation D16).
+  first, with no outline; without `fill` it is the closed `polyline`. As on the reader, a point `(x, y)` stands for
+  the centre of pixel `(x, y)`, as the ends of a `line` do.
 - `line` with `line_width` above 1 covers the pixels whose centre is closer than `line_width / 2` to the segment
-  between the centres of its end pixels, so its ends are round (firmware 26112001). `polyline` is one `line` per
+  between the centres of its end pixels, so its ends are round, as on the reader. `polyline` is one `line` per
   pair of adjacent points, overlaps drawn once.
 - `circle` fills the pixels whose centre is closer than `r` to `(cx + 0.5, cy + 0.5)`; its stroke is the ring of
   those at `r - line_width` or more. `arc` is that stroke from `start_deg` clockwise to `end_deg` (`fill` does not
@@ -58,12 +58,12 @@ Shapes and images, as in the contract (§6):
   `h` then scale the region. `invert = true` swaps black and white after dithering, `radius` clips the output to
   the corners `g:rect{radius}` draws, and a `color` of 0–7 draws the ink of a black-and-white image white.
 - `release()` of an image or a layer returns true and can be repeated. A `ctx.package:image` stays drawable after it
-  (§8); an image from `ctx.image` or `ctx.qr`, or a layer, is then `nil, "invalid_handle"`. `layer:draw` on a
+  as the contract says; an image from `ctx.image` or `ctx.qr`, or a layer, is then `nil, "invalid_handle"`. `layer:draw` on a
   released layer returns `nil, "invalid_handle"` without calling the function.
 
 ## Text
 
-Text, as in the contract (§7):
+Text, as in the contract:
 
 - `g:text`, `g:text_box` and `font:measure` take up to 8192 bytes per call, `font:layout` up to 65536, and all text
   of one frame up to 65536 bytes; past that the call returns `nil, "limit_exceeded"`. Text that is not valid UTF-8
@@ -81,7 +81,7 @@ Text, as in the contract (§7):
   that fit whole (none is fine: nothing is drawn, the call succeeds) and cuts a line that cannot wrap at the box
   edge; `ellipsis` ends the last line that fits with `…` (`...` in a font without one); `visible` keeps every line.
   A centred line starts at `x + w // 2 - width // 2` and a middle block at `y + h // 2 - height // 2`, where a
-  centred `g:text` at the box centre lands (§7: `x - width // 2`, `y - line_height // 2`).
+  centred `g:text` at the box centre lands (`x - width // 2`, `y - line_height // 2`).
 - `font:layout(text, w, h, opts)` returns `lines, height, consumed`, three integers, by the same rules: `height` is
   `n * line_height + (n - 1) * line_gap` and `consumed` the bytes taken, on a code-point boundary, with the newline
   or the space at the page's end. `lines` is the number of commands the same `text_box` costs.
@@ -109,14 +109,14 @@ as a tap can present more than one frame). The rules, as in the contract:
 - The first frame of every app session (start, restart, reload, unlock) is full; the contract leaves it open, this is
   inkemu's choice. Lock screen frames count like app frames: the first lock session is full, a timer wake partial
   (full after `ctx:invalidate("full")`, also from its `on_draw`), the second frame of a networked first session
-  partial, and the partial count goes on across wakes (§15).
+  partial, and the partial count goes on across wakes.
 - The error overlay, dialogs and toasts are not frames of the app, and a frame whose `on_draw` fails is not counted.
 - A gray frame (below) is `"gray"`: a full refresh with the grayscale waveform, whatever `invalidate` asked for. The
   next normal frame is full and the one after it partial again.
 
 ## Gray frames
 
-Gray frames (§3): a frame in which a `g:image` call sets `gray = true` is drawn in `ctx.screen.gray_still` = 4 ink
+Gray frames: a frame in which a `g:image` call sets `gray = true` is drawn in `ctx.screen.gray_still` = 4 ink
 steps. Every colour becomes `(color * 4) // 16` steps (3, 4, 8, 12, 15 give 0, 1, 2, 3, 3) for `clear`, rectangles,
 lines, text, patterns and images alike; a black-and-white image or layer keeps its two levels (ink dots in `color`),
 and a grey image takes the step of each pixel's own grey. `gray` inside `layer:draw` has no effect (layers are black
@@ -127,7 +127,7 @@ covers the app, a gray frame is drawn as a normal one and presented as `"full"`.
 
 ## Grey
 
-Grey, as measured on 26112001: the canvas of a normal frame is 1-bit, and grey is a pattern of black and white pixels.
+Grey, as on the reader: the canvas of a normal frame is 1-bit, and grey is a pattern of black and white pixels.
 
 - `color` is a threshold on the device's scale of 0 (paper) to 15 (ink): 0–7 draw white and 8–15 black in `rect`,
   `circle`, `arc`, `line`, `polygon`, `polyline`, `text` and `text_box`. Without `color` they draw black.
@@ -152,27 +152,28 @@ Grey, as measured on 26112001: the canvas of a normal frame is 1-bit, and grey i
   names `[a-z0-9._-]` up to 64 bytes; 262144 bytes per `write`, 512 files, 128 MiB in all, over that is
   `limit_exceeded`; `remove` of an absent file is true).
 - `files` (`read(name, offset, len)`, `write`, `append`, `exists`, `size`, `remove`, `list` = `{name, size}` items;
-  `path` = `/AppFiles/<app_id>`; names as §29, case-insensitive with the creation spelling kept; 262144 bytes per
+  `path` = `/AppFiles/<app_id>`; names of 1 to 128 bytes without `/ \ : * ? " < > | ~`, a leading `.` or device names,
+  case-insensitive with the creation spelling kept; 262144 bytes per
   call, 512 files, no total limit).
 - `package` (`read`, `open_text`, `image`, `exists`, `size`, `cache_stats` = `{}`).
-- `net`: `request` with the 13 methods of §14 (a `HEAD` answer has `body = ""` and `bytes = 0`), one at a time,
+- `net`: `request` with the 13 methods the contract lists (a `HEAD` answer has `body = ""` and `bytes = 0`), one at a time,
   and `save = {to = "files" | "storage", name}` (a 2xx body replaces the file before the callback, up to 8388608
   bytes in the app folder and 262144 in storage, within their quotas); `keep_wifi` checks its argument and only
   logs. `dialog` (`confirm`, `toast`), `input` (`text`, `edit`, `keyboard_h` = 436,
-  `pointer` = true). `input:edit` checks its options as §4 (`rect`, `text`, `placeholder`, `max_chars`, `kind`,
+  `pointer` = true). `input:edit` checks its options (`rect`, `text`, `placeholder`, `max_chars`, `kind`,
   `multiline`, `enter`, else `nil, "invalid_argument"`) and returns `ed` with `set_text`, `text` and `close`;
   `on_end` gets `how` = `"enter"` or `"back"` (the Back key or `answer no`). While it is open, another `edit`,
   `input:text` and `dialog:confirm` return `nil, "busy"`; `edit` and `input:text` are also busy while a text input
   or a confirm is open.
 - `image`, `qr`, `json`, `base64` (`encode` with `{url = true}`, `decode`), `hex`, `url` (`encode`, `decode`, `query`), `zlib`, `random` (`uuid`, `bytes` of 1 to 1024).
 - `hash`: `sha256`, `md5` and `hmac_sha256` return the raw digest bytes (use `ctx.hex:encode` for text); `sha1` returns the
-  20 raw bytes too; `crc32` returns a signed 32-bit integer (values from 2^31 wrap to negative); all verified in QEMU on firmware 26112001.
+  20 raw bytes too; `crc32` returns a signed 32-bit integer (values from 2^31 wrap to negative); all as on the reader.
 - `screen` (`width`, `height`, `orientation`, `set_orientation`, `gray_levels` = 2, `gray_still` = 4),
   `frontlight` (`get`, `set`, `reset`), `system` (`can_open`, `open`, `act`: `refresh`, `sleep`), `i18n`
   (`locale`), `perf` (`info` = `{tick_us, draw_us, cmd_count, image_count, asset_hit, asset_miss, draw_frame}`:
   `cmd_count` and `image_count` are the commands and `g:image` calls accepted in the last frame, `draw_frame` the
   frames of this session), `gc`, `budget`, `reader` (answers from `<fixtures dir>/reader.json`), `lockscreen`, `lock`.
-- `ui` (§16): see [`ctx.ui`](#ctxui) below.
+- `ui`: see [`ctx.ui`](#ctxui) below.
 
 ## `clock:now()`
 
@@ -181,12 +182,12 @@ offset_minutes revision valid`.
 
 ## `ctx.ui`
 
-`ctx.ui` (§16) is the reader's control library written again in Lua from the contract and from black-box
-measurements of firmware 26112001. It runs in the app's Lua state in an environment of its own, and its
+`ctx.ui` is the reader's control library written again in Lua from the contract and from the reader's behaviour.
+It runs in the app's Lua state in an environment of its own, and its
 instructions count against the app's budget. `ctx.capabilities.ui` is true without `"requires": ["ui"]`, and the
 package manifest's `api` decides which rules apply.
 
-- Every method and control kind of §16 works: `create` (with `skins` and `focus_style`), `begin_frame`/`end_frame`,
+- Every method and control kind of the contract works: `create` (with `skins` and `focus_style`), `begin_frame`/`end_frame`,
   `label`, `button` (text, image buttons, `selected`, `emphasis`, `badge`, `border`, `align`, skins, both focus
   styles), `switch`, `image`, `region` with its `draw`, `field` with editing through `ctx.input:edit`
   (`enter = "next"`, `ui:editing`, `ui:stop_edit`), the composite controls `tabs` (with `selected_style`), `radio`,
@@ -196,9 +197,5 @@ package manifest's `api` decides which rules apply.
   before 2.15), `grid`, `stack` and `ui:layout`.
 - A `field` edits with inkemu's docked input, which is a dialog plate (see
   [Differences from the device](differences.md)).
-- Where the reader measurably differs from the contract, inkemu follows the reader; [`spec/deviations.md`](deviations.md) lists
-  each case.
-- The recorded firmware outputs are replayed in [`tests/test_inkui_oracle.py`](https://github.com/ermakov-oleg/inkemu/blob/main/tests/test_inkui_oracle.py). A "Today" app built on `ctx.ui`
-  draws its main, clock-face and setup screens in inkemu pixel for pixel as in x4pro-emu, except where the app
-  draws its own shapes; its `ui:layout` boxes, focus and event results matched exactly. That comparison was a local
-  run with the reader's BDF fonts, which are not in this repository, so it cannot be reproduced from it.
+- Where the reader differs from the contract, inkemu follows the reader; the cases are under
+  [Where the reader differs from the contract](differences.md#where-the-reader-differs-from-the-contract).
