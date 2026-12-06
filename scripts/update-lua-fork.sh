@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Refreshes crates/inkcore-mlua and crates/inkcore-mlua-sys from upstream mlua, mlua-sys and lua-src with
-# patches/lua32.patch (32-bit Lua numbers). Our Cargo.toml, README.md, rustfmt.toml and build/find_vendored.rs stay as
-# they are: bump the versions in them to the upstream ones below.
+# patches/*.patch (lua32: 32-bit Lua numbers; makeseed-syscall: no glibc 2.25 symbol). Our Cargo.toml, README.md,
+# rustfmt.toml and build/find_vendored.rs stay as they are: bump the versions in them to the upstream ones below.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -26,10 +26,12 @@ fetch mlua "$MLUA"
 fetch mlua-sys "$MLUA_SYS"
 fetch lua-src "$LUA_SRC"
 
-if ! git -C "$tmp" apply "$PWD/patches/lua32.patch"; then
-    echo "update-lua-fork: patches/lua32.patch does not apply to mlua $MLUA / mlua-sys $MLUA_SYS / lua-src $LUA_SRC" >&2
-    exit 1
-fi
+for patch in patches/*.patch; do
+    if ! git -C "$tmp" apply "$PWD/$patch"; then
+        echo "update-lua-fork: $patch does not apply to mlua $MLUA / mlua-sys $MLUA_SYS / lua-src $LUA_SRC" >&2
+        exit 1
+    fi
+done
 
 sys=crates/inkcore-mlua-sys
 rm -rf "$sys/src" "$sys/$LUA_DIR"

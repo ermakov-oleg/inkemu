@@ -37,11 +37,12 @@ BDF files and `device-fonts.json` with widths measured on a reader. Without it t
 ### Updating the Lua forks
 
 The reader's Lua has 32-bit integers and floats; `patches/lua32.patch` holds the changes that give the same to
-mlua, mlua-sys and lua-src. To move to a new upstream version:
+mlua, mlua-sys and lua-src. `patches/makeseed-syscall.patch` keeps mlua-sys off glibc's `getrandom()` (glibc 2.25), so
+the Linux binary links against manylinux2014's glibc 2.17. To move to a new upstream version:
 
 1. Set `MLUA`, `MLUA_SYS`, `LUA_SRC` and `LUA_DIR` in `scripts/update-lua-fork.sh` to the new versions.
-2. Run `scripts/update-lua-fork.sh`. It downloads them from crates.io, applies the patch (fix the patch and rerun if
-   it does not apply) and replaces the upstream files in `crates/inkcore-mlua` and `crates/inkcore-mlua-sys`.
+2. Run `scripts/update-lua-fork.sh`. It downloads them from crates.io, applies `patches/*.patch` (fix a patch and
+   rerun if it does not apply) and replaces the upstream files in `crates/inkcore-mlua` and `crates/inkcore-mlua-sys`.
 3. By hand: bump `version` in both forks' `Cargo.toml`, the `ffi` version in `crates/inkcore-mlua/Cargo.toml` and
    the `mlua` version in `crates/inkcore/Cargo.toml`; follow upstream dependency changes in the forks'
    `Cargo.toml`; update the versions in the forks' READMEs.

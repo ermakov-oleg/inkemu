@@ -198,7 +198,8 @@ pub unsafe fn luaL_makeseed(L: *mut lua_State) -> c_uint {
     {
         let mut seed = 0u32;
         let buf = &mut seed as *mut _ as *mut c_void;
-        if libc::getrandom(buf, 4, libc::GRND_NONBLOCK) == 4 {
+        // the raw syscall: the getrandom() wrapper needs glibc 2.25, the manylinux2014 wheels link against 2.17
+        if libc::syscall(libc::SYS_getrandom, buf, 4, libc::GRND_NONBLOCK) == 4 {
             return seed;
         }
     }
