@@ -177,9 +177,11 @@ def test_shot_is_png_whatever_the_extension(serve, tmp_path):
 
 
 def test_other_methods_and_paths_rejected_cleanly(serve):
-    for method in ("GET", "PUT", "DELETE"):
+    for method in ("PUT", "DELETE"):
         status, body = raw(serve.port, method, body=b"")
         assert status == 405 and body["ok"] is False and body["error"]
+    status, body = raw(serve.port, "GET", body=b"")
+    assert status == 404 and body["ok"] is False and body["error"]
     status, body = raw(serve.port, "PUT", headers={"Origin": "http://evil.example", "Content-Type": "text/plain"})
     assert status == 405
     status, body = raw(serve.port, path="/other")

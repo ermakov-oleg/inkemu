@@ -306,7 +306,7 @@ fn screenshot() -> Result<Vec<u8>, String> {
     std::fs::read(&tmp).map_err(|e| e.to_string())
 }
 
-const START_DOC: &str = "Start the emulator daemon for an app directory: headless by default, or with a window; \
+const START_DOC: &str = "Start the emulator daemon for an app directory: headless by default, or with the emulator page opened in the browser (window); \
 net replay (default),\nrecord or live. Reuses a running daemon for the same app unless window/net/fresh ask for \
 something else.\nport 0 picks a free port.";
 
@@ -486,7 +486,7 @@ impl Server {
         forward("resume", Value::Null).await
     }
 
-    #[tool(description = "Stop the daemon (and its window).")]
+    #[tool(description = "Stop the daemon; an open page shows it stopped.")]
     async fn emu_stop(&self) -> CallToolResult {
         blocking(stop).await
     }

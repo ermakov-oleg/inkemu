@@ -19,6 +19,7 @@ time and recorded network responses.
 
 ```bash
 uv tool install inkemu      # the inkemu command; or `uv add --dev inkemu` in your app project
+inkemu window examples/hello  # the app in your browser, served from your machine
 ```
 
 A pytest test for the [hello example](https://github.com/ermakov-oleg/inkemu/tree/main/examples/hello), run from a clone of

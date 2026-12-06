@@ -6,7 +6,7 @@ itself; to use it, start at [the documentation](https://ermakov-oleg.github.io/i
 ## How it fits together
 
 The emulator core (Lua, drawing, text, network replay, lock screen) is Rust, the same one the page runs. The CLI, the
-daemon and the MCP server are Rust too; only the window is still Python (Tk).
+daemon, the MCP server and the window's server are Rust too; the window itself is the browser page.
 
 | Part | What it is |
 | --- | --- |
@@ -14,8 +14,8 @@ daemon and the MCP server are Rust too; only the window is still Python (Tk).
 | `crates/inkcore-wasm` | The core for the web page: a small C ABI with JSON commands, built by `scripts/build-web.sh` as an emscripten ES module and wrapped by `web/js/core.js`. |
 | `crates/inkemu` | The native shell around `inkcore` (the app folder and the state directory on disk): the `inkemu` command line, the command daemon and the stdio MCP server (`inkemu-mcp`). |
 | `crates/inkemu-py` | The PyO3 module `inkemu._core`: the native session behind the Python `Emu`, and the entry points of the CLI and the MCP server. |
-| `src/inkemu` | The Python package: `Emu` over `inkemu._core`, [the window](https://ermakov-oleg.github.io/inkemu/docs/guides/cli/#the-window), and the `inkemu` and `inkemu-mcp` scripts, which hand every command but `window` to the Rust code in `inkemu._core`. |
-| `web/` | The browser page. |
+| `src/inkemu` | The Python package: `Emu` over `inkemu._core`, and the `inkemu` and `inkemu-mcp` scripts, which hand every command to the Rust code in `inkemu._core`. |
+| `web/` | The browser page; the `inkemu` binary embeds it for [the window](https://ermakov-oleg.github.io/inkemu/docs/guides/cli/#the-window). |
 
 ## Build and test
 

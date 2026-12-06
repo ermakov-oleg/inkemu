@@ -379,7 +379,7 @@ impl From<CmdResult> for Reply {
     }
 }
 
-fn status_json(s: &Session) -> StatusJson {
+pub(crate) fn status_json(s: &Session) -> StatusJson {
     let st = s.status();
     StatusJson {
         time: st.time,

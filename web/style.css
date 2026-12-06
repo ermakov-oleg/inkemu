@@ -53,6 +53,9 @@ input[type="text"] {
   color: var(--fg);
 }
 
+html[data-backend="daemon"] .page-only,
+html:not([data-backend="daemon"]) .daemon-only { display: none; }
+
 .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
 .muted { color: var(--muted); }
 .docs-link { margin-left: auto; }

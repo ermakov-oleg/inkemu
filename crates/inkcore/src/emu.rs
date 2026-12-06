@@ -1064,11 +1064,6 @@ impl Core {
     pub fn frame_commands(&self) -> usize {
         self.st.borrow().frame_commands
     }
-
-    /// Changes whenever a new dialog becomes pending.
-    pub fn pending_id(&self) -> u64 {
-        self.st.borrow().pending_id
-    }
 }
 
 #[cfg(test)]

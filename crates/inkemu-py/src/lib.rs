@@ -290,10 +290,6 @@ impl Session {
         self.with(py, |s| s.core().now_local())
     }
 
-    fn pending_id(&self, py: Python<'_>) -> u64 {
-        self.with(py, |s| s.core().pending_id())
-    }
-
     fn lock_wakes(&self, py: Python<'_>) -> u32 {
         self.with(py, |s| s.core().lock_wakes())
     }

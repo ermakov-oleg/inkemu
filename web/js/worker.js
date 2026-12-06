@@ -171,7 +171,7 @@ export function createSession({ post, load, fetchFn = globalThis.fetch, now = ()
           return post({ type: 'error', kind: 'other', message: last ? 'The app is stopped; press Reload.' : 'No app is open.' });
         }
         if (msg.ifPending && !msg.ifPending.includes(pendingKind())) return;
-        // as the window's on_release: real time must reach the clock before `up` classifies the gesture
+        // real time must reach the clock before `up` classifies the gesture
         if (cmd.cmd === 'pointer' || cmd.cmd === 'double_tap') catchUp();
         if (cmd.cmd === 'set_paused') lastTick = now();
         run(cmd);

@@ -8,7 +8,7 @@
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
-<header class="source">
+<header class="source page-only">
   <form id="gh-form" class="row">
     <input id="gh-url" type="text" placeholder="https://github.com/owner/repo/tree/branch/path/to/app" autocomplete="off" spellcheck="false" aria-label="GitHub link to an app folder">
     <button id="gh-open" type="submit">Open</button>
@@ -51,6 +51,7 @@
       <button data-cmd="reload" type="button" title="R">Reload</button>
       <button data-cmd="restart" type="button">Restart</button>
       <button id="save-png" type="button" title="S">Save PNG</button>
+      <button id="stop" class="daemon-only" type="button" title="Stop the emulator">Stop</button>
     </div>
     <div class="row keys">
       <button data-key="up" type="button" title="↑">▲</button>
@@ -60,14 +61,14 @@
       <button data-key="ok" type="button" title="Enter">OK</button>
       <button data-key="back" type="button" title="Esc">Back</button>
     </div>
-    <div class="row">
+    <div class="row page-only">
       <label><input id="net-replay" type="checkbox"> fixtures only</label>
       <span class="muted">(restarts the app)</span>
       <button id="fonts-btn" type="button">Fonts…</button>
       <span class="muted">(restarts the app)</span>
       <input id="fonts-input" type="file" accept=".bdf" multiple hidden>
     </div>
-    <p class="muted note">The reader's own fonts are not included; the page draws with DejaVu Sans. "Fonts…" takes
+    <p class="muted note page-only">The reader's own fonts are not included; the page draws with DejaVu Sans. "Fonts…" takes
       your three BDF files (small, medium, large) and starts the app again with them.</p>
     <p class="muted note">Click = tap, double click = double tap, drag = swipe, long press = hold. Keys: arrows, Enter = OK, Esc = Back,
       L lock, R reload, ] +1 min, } +1 h, P pause, S save PNG, Y/N answer a confirm.</p>

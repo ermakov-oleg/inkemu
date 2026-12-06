@@ -11,8 +11,8 @@ uv tool install inkemu      # or: pipx install inkemu
 or as a dev dependency of your app project: `uv add --dev inkemu` (then prefix the commands with `uv run`). Your tests
 import `Emu` from that project's environment.
 
-Python 3.11+, macOS or Linux. Everything on this page runs headless; the desktop window has its own requirements, see
-[The window](../guides/cli.md#the-window).
+Python 3.11+, macOS or Linux. Everything on this page runs headless; [the window](../guides/cli.md#the-window) is a
+page in your browser.
 
 ## Your first run
 

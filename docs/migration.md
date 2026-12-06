@@ -4,8 +4,7 @@ What changes for apps, tests and scripts written for an earlier release. The new
 
 ## Upgrading to 0.3
 
-The CLI, the command daemon and the MCP server are Rust now and drop the Python quirks of 0.2 (the daemon of
-`inkemu window` stays Python, and lenient, until the window moves to Rust):
+The CLI, the command daemon, the MCP server and the window are Rust now and drop the Python quirks of 0.2:
 
 - `POST /cmd` arguments are typed. 0.2 took `"12"`, `12.7` (truncated) and `"1_000"` for an integer and turned any
   value into text; now `x`, `y` and `ms` take JSON integers only, `text` and `path` strings only, and `duration` a
@@ -27,6 +26,11 @@ The CLI, the command daemon and the MCP server are Rust now and drop the Python 
   with `inkemu: no such app directory: PATH`.
 - A failed client command whose reply has no `error`: 0.2 printed `inkemu: None`, now
   `inkemu: the daemon reported an error`.
+- `inkemu window`: 0.2 opened a Tk window with native dialogs, and closing it stopped the daemon; now it is the
+  browser page (see [The window](guides/cli.md#the-window)), and a second `inkemu window` for the same app opens it
+  again with exit 0 instead of 2. The daemon now answers `GET` with the page instead of 405 and accepts its own page's
+  `Origin`. A window daemon's `shot` writes PNG whatever the extension. The Python modules `inkemu.window`,
+  `inkemu.daemon`, `inkemu.paths`, `Emu.on_pending` and `Emu.pending_id` are gone, and Tk is no longer needed.
 - MCP `emu_start`: refusals said `window=False`, `fresh=True`, `net=None` and `not 'wifi'`; now `window=false`,
   `fresh=true`, `net=null` and `got "wifi"`.
 

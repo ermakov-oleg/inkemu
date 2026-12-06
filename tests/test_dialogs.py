@@ -1,6 +1,6 @@
-import pytest
+import json
 
-from inkemu import daemon
+import pytest
 
 CONFIRM = (
     "taps = 0\nres = 'none'\n"
@@ -109,10 +109,10 @@ def test_any_table_from_on_input_handles_back(make_app, emu_factory):
     assert emu.pending is None and emu.status()["running"]
 
 
-def test_daemon_texts_show_the_dialog(make_app, emu_factory):
-    emu = emu_factory(make_app(CONFIRM))
-    r = daemon.execute(emu, "tap-text", {"text": "taps 0 res none"})
-    assert r["ok"] and r["status"]["pending"]["kind"] == "confirm"
+def test_daemon_texts_show_the_dialog(make_app, start_serve, cli):
+    start_serve(make_app(CONFIRM))
+    r = json.loads(cli("tap-text", "taps 0 res none").stdout)
+    assert r["ok"] and r["errors"] == [] and r["status"]["pending"]["kind"] == "confirm"
     assert "Yes" in [t["text"] for t in r["texts"]]
     assert any("went to the open confirm dialog" in ln for ln in r["log_tail"])
-    assert daemon.execute(emu, "tap-text", {"text": "Yes"})["status"]["pending"] is None
+    assert json.loads(cli("tap-text", "Yes").stdout)["status"]["pending"] is None
