@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 use crate::command::{self, Reply, RunError};
@@ -221,12 +222,15 @@ fn open_browser(url: &str, err: &mut dyn Write) {
     } else {
         "xdg-open"
     };
-    let spawned = std::process::Command::new(opener)
-        .arg(url)
+    let mut cmd = std::process::Command::new(opener);
+    cmd.arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
+        .stderr(std::process::Stdio::null());
+    // a browser that xdg-open starts must not get the Ctrl+C meant for inkemu
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let spawned = cmd.spawn();
     match spawned {
         Ok(mut child) => {
             std::thread::spawn(move || child.wait());
@@ -261,6 +265,20 @@ fn session_command(
                     live.pid
                 );
                 let _ = out.flush();
+                let given = |n: &str| sub.value_source(n) == Some(ValueSource::CommandLine);
+                let port_differs =
+                    given("port") && sub.get_one::<u16>("port").copied() != Some(live.port);
+                if port_differs
+                    || ["net", "fresh", "time", "state", "fixtures"]
+                        .into_iter()
+                        .any(given)
+                {
+                    let _ = writeln!(
+                        err,
+                        "inkemu window: options ignored: the running daemon keeps its own; \
+                         run inkemu stop first"
+                    );
+                }
                 if !sub.get_flag("no-open") {
                     open_browser(&url, err);
                 }
@@ -595,15 +613,24 @@ mod tests {
     #[test]
     fn a_second_window_for_the_same_app_reports_the_running_one() {
         let (d, _guard) = start("window");
+        let again = format!(
+            "inkemu window: http://127.0.0.1:{}/ (already running, pid {})\n",
+            d.info.port, d.info.pid
+        );
+        let bare: Vec<String> = ["window", &hello(), "--no-open"].map(String::from).into();
+        let port = d.info.port.to_string();
+        let same_port: Vec<String> = [&bare[..], &["--port".into(), port]].concat();
+        for args in [bare, same_port] {
+            let (code, out, err) = cli_in(&d.root, &args);
+            assert_eq!((code, out.as_str(), err.as_str()), (0, again.as_str(), ""));
+        }
+        let ignored =
+            "inkemu window: options ignored: the running daemon keeps its own; run inkemu stop first\n";
         let args = daemon_args(d.tmp.path(), "window", &hello());
         let (code, out, err) = cli_in(&d.root, &args);
-        assert_eq!(code, 0, "{err}");
         assert_eq!(
-            out,
-            format!(
-                "inkemu window: http://127.0.0.1:{}/ (already running, pid {})\n",
-                d.info.port, d.info.pid
-            )
+            (code, out.as_str(), err.as_str()),
+            (0, again.as_str(), ignored)
         );
         stop(d);
     }

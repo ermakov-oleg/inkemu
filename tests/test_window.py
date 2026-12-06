@@ -78,6 +78,7 @@ def test_page_files_and_foreign_requests(window):
     status, headers, body = request(port, "GET", "/")
     assert status == 200 and b'<html lang="en" data-backend="daemon">' in body
     assert headers["Cache-Control"] == "no-store"
+    assert headers["Content-Security-Policy"] == "frame-ancestors 'none'"
     status, headers, body = request(port, "GET", "/js/app.js")
     assert status == 200 and headers["Content-Type"] == "text/javascript; charset=utf-8" and body
 
@@ -147,14 +148,30 @@ def test_second_window_for_the_same_app_reports_the_running_one(window, cli, tmp
     )
     assert r.returncode == 0, r.stderr
     assert r.stdout == f"inkemu window: http://127.0.0.1:{info['port']}/ (already running, pid {info['pid']})\n"
+    assert r.stderr == "inkemu window: options ignored: the running daemon keeps its own; run inkemu stop first\n"
     assert window.proc.poll() is None and window.info == info
     assert poll(info["port"])["stopped"] is False
+
+
+ASKING = (
+    "got = 'none'\nfunction on_load(c) c.input:text({title='Name', text='Ann'}, "
+    "function(c, s) got = s; c:invalidate() end) end\n"
+    "function on_draw(c, g) g:clear(0); g:text(0, 0, 'got ' .. got) end\n"
+)
+
+
+def test_text_dialog_from_the_page_field(start_serve, make_app):
+    port = start_serve(make_app(ASKING), verb="window").port
+    poll_until(port, lambda s: (s["status"]["pending"] or {}).get("kind") == "text")
+    assert page(port, "submit_text", text="Привет", if_pending=["text", "edit"]) == OK
+    done = poll_until(port, lambda s: shows(s, "got Привет"))
+    assert done["status"]["pending"] is None
 
 
 LEAVING = "function on_leave(c) c.storage:write('left', 'yes'); c.state.left = 'yes' end\n"
 
 
-@pytest.mark.parametrize("how", ["page", "sigint"])
+@pytest.mark.parametrize("how", ["page", "sigint", "sigterm"])
 def test_stop_leaves_the_app_and_cleans_up(start_serve, make_app, how):
     w = start_serve(make_app(LEAVING), verb="window")
     port = w.port
@@ -169,7 +186,7 @@ def test_stop_leaves_the_app_and_cleans_up(start_serve, make_app, how):
         if how == "page":
             assert page(port, "stop") == OK
         else:
-            w.proc.send_signal(signal.SIGINT)
+            w.proc.send_signal(signal.SIGINT if how == "sigint" else signal.SIGTERM)
         assert json.loads(parked.getresponse().read())["stopped"] is True
     assert w.wait_exit() == 0, w.errfile.read_text()
     assert w.outfile.read_text() == f"inkemu window: http://127.0.0.1:{port}/ (Ctrl+C or Stop on the page ends it)\n"

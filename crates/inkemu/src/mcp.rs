@@ -486,7 +486,7 @@ impl Server {
         forward("resume", Value::Null).await
     }
 
-    #[tool(description = "Stop the daemon (and its browser page).")]
+    #[tool(description = "Stop the daemon; an open page shows it stopped.")]
     async fn emu_stop(&self) -> CallToolResult {
         blocking(stop).await
     }

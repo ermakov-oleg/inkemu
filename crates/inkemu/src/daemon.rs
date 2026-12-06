@@ -21,7 +21,7 @@ pub const CLIENT_TIMEOUT: Duration = Duration::from_secs(620);
 
 // ---- daemon.json -------------------------------------------------------------------------------
 
-/// `daemon.json`, in this key order. The Python window daemon writes the same keys.
+/// `daemon.json`, in this key order. The 0.2 Python window daemon wrote the same keys.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Info {
     pub port: u16,
@@ -188,21 +188,34 @@ fn error_body(msg: &str) -> String {
     format!(r#"{{"ok": false, "error": {msg}}}"#)
 }
 
-fn respond(req: Request, code: u16, content_type: &str, body: impl Into<Vec<u8>>, no_store: bool) {
+const NO_STORE: &[(&str, &str)] = &[("Cache-Control", "no-store")];
+/// A foreign site must not frame the page to click Stop or tap the app.
+const PAGE_FILE: &[(&str, &str)] = &[
+    ("Cache-Control", "no-store"),
+    ("Content-Security-Policy", "frame-ancestors 'none'"),
+];
+
+fn respond(
+    req: Request,
+    code: u16,
+    content_type: &str,
+    body: impl Into<Vec<u8>>,
+    extra: &[(&str, &str)],
+) {
     let field = |k: &str, v: &str| Header::from_bytes(k, v).expect("static header");
     let mut resp = Response::from_data(body)
         .with_status_code(code)
         // keep Content-Length for big replies; tiny_http would switch to chunked at 32 KiB
         .with_chunked_threshold(usize::MAX)
         .with_header(field("Content-Type", content_type));
-    if no_store {
-        resp.add_header(field("Cache-Control", "no-store"));
+    for (k, v) in extra {
+        resp.add_header(field(k, v));
     }
     let _ = req.respond(resp);
 }
 
 fn reply(req: Request, code: u16, body: String) {
-    respond(req, code, JSON, body, false);
+    respond(req, code, JSON, body, &[]);
 }
 
 fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
@@ -269,7 +282,7 @@ fn poll(req: Request, board: &Board, query: &str) {
         }
     }
     match board.poll(since) {
-        Some(snap) => respond(req, 200, JSON, snap.body(log, frame), true),
+        Some(snap) => respond(req, 200, JSON, snap.body(log, frame), NO_STORE),
         None => reply(req, 503, error_body("the daemon is starting")),
     }
 }
@@ -289,7 +302,7 @@ fn handle(mut req: Request, port: u16, jobs: Sender<Job>, board: &Board) {
             return poll(req, board, query);
         }
         return match web_assets::page_file(path) {
-            Some((content_type, bytes)) => respond(req, 200, content_type, bytes, true),
+            Some((content_type, bytes)) => respond(req, 200, content_type, bytes, PAGE_FILE),
             None => reply(req, 404, error_body(ROUTES)),
         };
     }
@@ -513,47 +526,62 @@ fn strerror(e: &io::Error) -> String {
 
 // ---- serve -------------------------------------------------------------------------------------
 
-static SIGINT: AtomicBool = AtomicBool::new(false);
+static SIGNALLED: AtomicBool = AtomicBool::new(false);
+
+/// Ctrl-C, a `kill` and a closed terminal all end the daemon through `on_leave` and the state save.
+#[cfg(unix)]
+const STOP_SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
 
 #[cfg(unix)]
-extern "C" fn on_sigint(_: libc::c_int) {
-    SIGINT.store(true, Ordering::SeqCst);
+extern "C" fn on_signal(_: libc::c_int) {
+    SIGNALLED.store(true, Ordering::SeqCst);
 }
 
-/// Sets `SIGINT` on Ctrl-C and puts the previous handler back on drop. Inside the Python process
+/// Sets `SIGNALLED` on the stop signals and puts the previous handlers back on drop. Inside the Python process
 /// Python's own handler never runs while Rust loops, so the flag is the only way out.
-struct SigintGuard {
+struct SignalGuard {
     #[cfg(unix)]
-    previous: libc::sigaction,
+    previous: Vec<(libc::c_int, libc::sigaction)>,
 }
 
-impl SigintGuard {
+impl SignalGuard {
     #[cfg(unix)]
-    fn install() -> SigintGuard {
-        SIGINT.store(false, Ordering::SeqCst);
+    fn install() -> SignalGuard {
+        SIGNALLED.store(false, Ordering::SeqCst);
+        let mut previous = Vec::new();
         // SAFETY: plain sigaction calls on zeroed structs; the handler only stores an atomic.
         unsafe {
             let mut new: libc::sigaction = std::mem::zeroed();
-            new.sa_sigaction = on_sigint as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            new.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
             libc::sigemptyset(&mut new.sa_mask);
-            let mut previous: libc::sigaction = std::mem::zeroed();
-            libc::sigaction(libc::SIGINT, &new, &mut previous);
-            SigintGuard { previous }
+            for sig in STOP_SIGNALS {
+                let mut old: libc::sigaction = std::mem::zeroed();
+                libc::sigaction(sig, std::ptr::null(), &mut old);
+                // under nohup SIGHUP stays ignored; SIGINT is caught even when ignored, as before
+                if old.sa_sigaction == libc::SIG_IGN && sig != libc::SIGINT {
+                    continue;
+                }
+                libc::sigaction(sig, &new, std::ptr::null_mut());
+                previous.push((sig, old));
+            }
         }
+        SignalGuard { previous }
     }
 
     #[cfg(not(unix))]
-    fn install() -> SigintGuard {
-        SigintGuard {}
+    fn install() -> SignalGuard {
+        SignalGuard {}
     }
 }
 
-impl Drop for SigintGuard {
+impl Drop for SignalGuard {
     fn drop(&mut self) {
         #[cfg(unix)]
-        // SAFETY: restores the action `install` replaced.
-        unsafe {
-            libc::sigaction(libc::SIGINT, &self.previous, std::ptr::null_mut());
+        for (sig, old) in &self.previous {
+            // SAFETY: restores an action `install` replaced.
+            unsafe {
+                libc::sigaction(*sig, old, std::ptr::null_mut());
+            }
         }
     }
 }
@@ -567,7 +595,7 @@ pub fn serve(
     ready: impl FnOnce(u16),
 ) -> Result<(), String> {
     let d = Daemon::new(port, window)?;
-    let _guard = SigintGuard::install();
+    let _guard = SignalGuard::install();
     serve_on(s, d, &paths::state_root(), ready)
 }
 
@@ -588,7 +616,7 @@ fn serve_on(
         if let Some(e) = d.failure() {
             break Some(e);
         }
-        if d.stopped() || SIGINT.load(Ordering::SeqCst) {
+        if d.stopped() || SIGNALLED.load(Ordering::SeqCst) {
             break None;
         }
         d.pump(s);
@@ -604,7 +632,7 @@ fn serve_on(
     }
 }
 
-/// The serve loops that must not see another test's SIGINT.
+/// The serve loops that must not see another test's stop signal.
 #[cfg(test)]
 pub(crate) static SERVE_LOOP: Mutex<()> = Mutex::new(());
 
@@ -792,7 +820,7 @@ mod tests {
             put(&bad);
             assert!(read_info(root).is_none(), "{bad}");
         }
-        // the Python window daemon's spacing, and keys we do not know
+        // the 0.2 Python window daemon's spacing, and keys we do not know
         put(&format!(
             r#"{{"port": 77, "pid": {me}, "app": "a", "window": true, "extra": 1}}"#
         ));
@@ -1295,6 +1323,10 @@ mod tests {
                 "{head}"
             );
             assert!(head.contains("cache-control: no-store"), "{head}");
+            assert!(
+                head.contains("content-security-policy: frame-ancestors 'none'\r\n"),
+                "{head}"
+            );
             assert_eq!(String::from_utf8(body).unwrap(), marked, "{path}");
         }
         let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web");
@@ -1310,6 +1342,10 @@ mod tests {
                 assert_eq!(code, 200, "{path}");
                 assert!(head.contains(&format!("content-type: {ct}")), "{head}");
                 assert!(head.contains("cache-control: no-store"), "{head}");
+                assert!(
+                    head.contains("content-security-policy: frame-ancestors 'none'"),
+                    "{head}"
+                );
                 assert_eq!(body, std::fs::read(web.join(name)).unwrap(), "{path}");
             }
         }
@@ -1456,7 +1492,7 @@ mod tests {
     #[test]
     fn poll_has_a_snapshot_as_soon_as_daemon_json_appears() {
         let _one = SERVE_LOOP.lock().unwrap_or_else(PoisonError::into_inner);
-        SIGINT.store(false, Ordering::SeqCst);
+        SIGNALLED.store(false, Ordering::SeqCst);
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("root");
         let mut s = hello(tmp.path());
@@ -1488,7 +1524,7 @@ mod tests {
     #[test]
     fn window_daemon_runs_real_time_and_stop_wakes_the_poll() {
         let _one = SERVE_LOOP.lock().unwrap_or_else(PoisonError::into_inner);
-        SIGINT.store(false, Ordering::SeqCst);
+        SIGNALLED.store(false, Ordering::SeqCst);
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("root");
         let mut s = hello(tmp.path());

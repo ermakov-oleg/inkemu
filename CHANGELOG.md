@@ -49,9 +49,9 @@ The CLI, the command daemon, the MCP server and the window no longer copy the Py
   `GET /cmd` is a 404, and the 404/405 text reads `GET a page file or /poll, POST /cmd`. A request from its own page
   (`Origin: http://127.0.0.1:<port>` or `http://localhost:<port>`) is accepted; any other `Origin` is still a 403.
   `POST /cmd` takes `"page": true` for the page's input, which does not freeze the clock.
-- The Python modules `inkemu.window`, `inkemu.daemon` and `inkemu.paths` are removed, and so are `Emu.on_pending`
-  and `inkemu.emu.HOLD_MS`, `NET_MODES`, `KEYS` and `SWIPES`. `inkemu` and `inkemu-mcp` are shims over the Rust CLI
-  and MCP server; `Emu` stays for pytest. Tk is no longer needed.
+- The Python modules `inkemu.window`, `inkemu.daemon` and `inkemu.paths` are removed, and so are `Emu.on_pending`,
+  `Emu.pending_id` and `inkemu.emu.HOLD_MS`, `NET_MODES`, `KEYS` and `SWIPES`. `inkemu` and `inkemu-mcp` are shims
+  over the Rust CLI and MCP server; `Emu` stays for pytest. Tk is no longer needed.
 
 ### Added
 

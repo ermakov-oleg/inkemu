@@ -1,5 +1,5 @@
 // Mouse/touch on the screen to core commands: click = tap, double click = double_tap, drag = swipe,
-// long press = hold (window.py on_press/on_motion/_fire_hold/on_release, plus the spec's double tap).
+// long press = hold (as the 0.2 Tk window, plus the spec's double tap).
 export const SLOP_PX = 20; // the core's tap limit (input.rs classify)
 export const HOLD_MS = 600;
 export const DOUBLE_MS = 300;

@@ -81,10 +81,10 @@ client commands and MCP tools work with it as with `serve`. Nothing but a browse
 
 - Time runs 1:1. A remote command (a client verb, an MCP tool) freezes it, so a screenshot is stable, and the page
   shows "paused (remote)"; `inkemu resume`, or `P` on the page, lets it run again.
-- Closing the tab leaves the emulator running. Ctrl+C, `inkemu stop`, MCP `emu_stop` or the page's Stop button end
-  it, after `on_leave` runs and the state is saved.
+- Closing the tab leaves the emulator running. Ctrl+C (also SIGTERM, or SIGHUP when the terminal closes),
+  `inkemu stop`, MCP `emu_stop` or the page's Stop button end it, after `on_leave` runs and the state is saved.
 - `inkemu window APP` again for the same app only prints the address and opens the page again; its options are
-  ignored, so `inkemu stop` first to start with others.
+  ignored (it says so on stderr), so `inkemu stop` first to start with others.
 - `inkemu serve` serves the same page, without real time and without opening a browser: open its address to watch an
   agent drive the app.
 

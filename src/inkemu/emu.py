@@ -211,11 +211,6 @@ class Emu:
         return self.status()["pending"]
 
     @property
-    def pending_id(self) -> int:
-        """Changes whenever a new dialog becomes pending."""
-        return self._s.pending_id()
-
-    @property
     def running(self) -> bool:
         return self.status()["running"]
 

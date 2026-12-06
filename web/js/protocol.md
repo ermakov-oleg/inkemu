@@ -7,7 +7,7 @@ The worker (`worker.js`) owns the Wasm core; the page (`app.js`) never calls it 
 | Message | Meaning |
 |---|---|
 | `{type:'open', files, fixtures, fonts, config}` | A fresh core: `files`/`fixtures` are `Map<path, Uint8Array>`, `fonts` is `[small, medium, large]` BDF bytes or null, `config` is the core's create config (`start_local_ms`, `utc_offset_sec`, `net`, `locale`, `app_label`, `random_seed`). Net mode and fonts change only through a new `open`. |
-| `{type:'cmd', cmd, ifPending?}` | One core command (`pointer`, `double_tap`, `key`, `type_text`, `submit_text` (the text field: replaces an edit's text, then confirms), `answer`, `wait`, `lock`, `unlock`, `reload`, `restart`, `set_paused`, ...). Numbers must be integers. Before `pointer` and `double_tap` the worker lets the real time since the last tick pass (as the window's `on_release`). `ifPending: [kinds]`: run only if the core has a dialog of one of these kinds open right now, else drop it silently (Y/N and the text field, whose state may lag). |
+| `{type:'cmd', cmd, ifPending?}` | One core command (`pointer`, `double_tap`, `key`, `type_text`, `submit_text` (the text field: replaces an edit's text, then confirms), `answer`, `wait`, `lock`, `unlock`, `reload`, `restart`, `set_paused`, ...). Numbers must be integers. Before `pointer` and `double_tap` the worker lets the real time since the last tick pass. `ifPending: [kinds]`: run only if the core has a dialog of one of these kinds open right now, else drop it silently (Y/N and the text field, whose state may lag). |
 | `{type:'reload', files, fixtures?}` | Reload with re-read files ("Re-read files" for a folder). |
 | `{type:'tick', on}` | Real time on/off; the page turns it off while the tab is hidden. While on and not paused, the worker runs `advance` with the elapsed real time (at most 5 s) every 100 ms. |
 
@@ -25,7 +25,7 @@ The worker (`worker.js`) owns the Wasm core; the page (`app.js`) never calls it 
 The worker drains `take_outgoing`, performs each request with `net.js` (`fetch`, `timeout_ms`, default 30 s) and
 delivers the answer through the same path; answers meant for an older core are dropped.
 
-Real time keeps running while a dialog is open (the Tk window froze it); `tick` does not look at dialogs.
+Real time keeps running while a dialog is open (the 0.2 Tk window froze it); `tick` does not look at dialogs.
 
 ## A crashed core
 

@@ -262,7 +262,7 @@ const dropPress = () => touch.cancel();
 canvas.addEventListener('pointercancel', dropPress);
 canvas.addEventListener('lostpointercapture', dropPress);
 
-// ---- keyboard: as the window's on_key ------------------------------------------------------------
+// ---- keyboard -------------------------------------------------------------------------------------
 
 function inTextField(el) {
   const fields = 'input:not([type="checkbox"]):not([type="file"]), textarea, select, [contenteditable=""], [contenteditable="true"]';
