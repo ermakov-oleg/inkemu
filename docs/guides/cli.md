@@ -55,9 +55,9 @@ Every input advances virtual time by 350 ms.
 
 An open dialog (`ctx.dialog:confirm`, `ctx.input:text`/`edit`, the host's "Leave app?") is drawn as a plate with its
 title, text or field and `Yes`/`No` or `OK`/`Cancel`, so it shows in shots and `texts`. While it is open, input does
-not reach the app (the log says so), except that a docked `edit` lets pointers above the keyboard and outside its
-`rect`, and the arrow keys, through (see [Differences from the device](../reference/differences.md)); tapping a
-button (`tap-text Yes`) answers it, as do `answer` and `type`; `key back` ends an `edit` as Back.
+not reach the app (the log says so); tapping a button (`tap-text Yes`) answers it, as do `answer` and `type`;
+`key back` ends an `edit` as Back. A docked `edit` is the exception: pointers above the keyboard and outside its
+`rect`, and the arrow keys, reach the app (see [Differences from the device](../reference/differences.md)).
 
 ## Daemon protocol
 
