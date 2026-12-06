@@ -49,6 +49,9 @@ changes in 0.3" has each one with the old and new behaviour.
 
 ### Changed
 
+- inkemu follows the InkApp API contract 2.33.2. It adds shake to turn pages (`ctx.device:shake()`, the optional
+  capability `shake`) and a fixed bottom-key order, both for the X4 Classic only; on the emulated X4 Pro nothing
+  changes: `ctx.capabilities.shake` is not true and `ctx.device.shake` is nil, now pinned by a conformance check.
 - The CLI (`inkemu run`, `serve` and the client verbs), the command daemon and the MCP server are now Rust, which
   ends the 0.2.0 known limit; `mcp` is no longer a runtime dependency. `inkemu window` is still Python (Tk).
 - `inkemu window` still writes the image format its shot path's extension names (Pillow), while `serve` and `run`
