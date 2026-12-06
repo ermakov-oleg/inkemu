@@ -1,4 +1,4 @@
-"""Regenerate the README screenshots: `uv run python docs/make_images.py`."""
+"""Regenerate the screenshots in docs/images: `uv run python tools/make_images.py`."""
 
 import os
 import tempfile
