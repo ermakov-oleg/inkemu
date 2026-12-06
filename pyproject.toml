@@ -1,6 +1,6 @@
 [project]
 name = "inkemu"
-version = "0.2.0"
+version = "0.3.0"
 description = "Emulator of the Xteink X4 Pro InkApp (XTOS Licorice) Lua host for pytest; the inkemu command is the inkemu-cli package"
 readme = "README.md"
 license = "MIT"
