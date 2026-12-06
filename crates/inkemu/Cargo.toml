@@ -10,7 +10,16 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["xteink", "e-ink", "emulator", "lua", "mcp"]
 categories = ["emulators", "command-line-utilities", "development-tools::testing"]
-exclude = ["pyproject.toml"]
+# web is a link to the repository's web/: the page files the daemon embeds (src/web_assets.rs)
+include = [
+    "src/**/*.rs",
+    "README.md",
+    "web/index.html",
+    "web/style.css",
+    "web/js/*.js",
+    "web/vendor/fflate.mjs",
+    "web/vendor/fflate.LICENSE",
+]
 
 [dependencies]
 clap = { version = "4", features = ["string"] }
