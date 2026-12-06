@@ -1,4 +1,4 @@
-"""The MCP tools over stdio JSON-RPC against the real `inkemu-mcp` and a real `inkemu serve`."""
+"""The MCP tools over stdio JSON-RPC against the real `inkemu mcp` and a real `inkemu serve`."""
 
 import base64
 import json

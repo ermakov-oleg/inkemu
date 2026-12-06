@@ -1,7 +1,7 @@
 [project]
 name = "inkemu"
 version = "0.2.0"
-description = "Emulator of the Xteink X4 Pro InkApp (XTOS Licorice) Lua host: a browser page, a pytest API, a CLI and an MCP server"
+description = "Emulator of the Xteink X4 Pro InkApp (XTOS Licorice) Lua host for pytest; the inkemu command is the inkemu-cli package"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -9,7 +9,6 @@ requires-python = ">=3.11"
 keywords = ["xteink", "e-ink", "emulator", "lua", "inkapp", "mcp"]
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "Environment :: Console",
     "Intended Audience :: Developers",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
@@ -33,10 +32,6 @@ Homepage = "https://github.com/ermakov-oleg/inkemu"
 Repository = "https://github.com/ermakov-oleg/inkemu"
 Issues = "https://github.com/ermakov-oleg/inkemu/issues"
 Documentation = "https://ermakov-oleg.github.io/inkemu/docs/"
-
-[project.scripts]
-inkemu = "inkemu.cli:main"
-inkemu-mcp = "inkemu.cli:mcp_main"
 
 [build-system]
 requires = ["maturin>=1.7,<2"]
@@ -79,6 +74,8 @@ cache-keys = [
 
 [dependency-groups]
 dev = [
+    # the `inkemu` binary the CLI, daemon and MCP tests run
+    "inkemu-cli",
     "mcp>=2.3.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
@@ -87,6 +84,9 @@ docs = [
     "mkdocs>=1.6.1,<2",
     "mkdocs-material>=9.8.2,<10",
 ]
+
+[tool.uv.sources]
+inkemu-cli = { path = "crates/inkemu" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -51,6 +51,8 @@ jobs:
       - run: cargo fmt --check
       # the Lua forks are upstream code; their package check is the crates job in publish.yml
       - run: cargo clippy --all-targets --workspace --exclude inkemu-py --exclude inkcore-mlua --exclude inkcore-mlua-sys -- -D warnings
+      # the inkemu library as the Python extension builds it, without the command line
+      - run: cargo clippy -p inkemu --no-default-features --all-targets -- -D warnings
       # inkemu-py is a PyO3 cdylib linked without extension-module and has no tests
       - run: cargo test --workspace --exclude inkemu-py
 
@@ -110,17 +112,18 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.11"
-      - run: uvx maturin build --release
-      - run: uvx maturin sdist
-      - run: uvx twine check --strict target/wheels/*
-      - name: install the wheel into a clean venv and smoke-test it
+      - run: uvx maturin build --release --out dist
+      - run: uvx maturin sdist --out dist
+      - run: uvx maturin build --release --out dist -m crates/inkemu/Cargo.toml
+      - run: uvx maturin sdist --out dist -m crates/inkemu/Cargo.toml
+      - run: uvx twine check --strict dist/*
+      - name: install the inkemu-cli wheel into a clean venv and smoke-test the binary
         run: |
           cp -r examples/hello "$RUNNER_TEMP/hello"
           uv venv "$RUNNER_TEMP/venv"
-          uv pip install --python "$RUNNER_TEMP/venv/bin/python" target/wheels/*.whl
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" dist/inkemu_cli-*.whl
           cd "$RUNNER_TEMP"
           venv/bin/inkemu --help
-          venv/bin/python -c "import inkemu._core"
           venv/bin/inkemu run hello --fresh --out run --steps "tap-text 'Tap me'; texts" | tee out.txt
           grep -q "Taps: 1" out.txt
           export INKEMU_STATE_ROOT="$RUNNER_TEMP/root"
@@ -142,10 +145,17 @@ jobs:
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
             '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
             '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-            | timeout 20 venv/bin/inkemu-mcp > mcp.txt
+            | timeout 20 venv/bin/inkemu mcp > mcp.txt
           grep -q emu_start mcp.txt
-      - name: build and import the sdist in another clean venv
+      - name: install the inkemu wheel into another clean venv; it is a library without commands
+        run: |
+          uv venv "$RUNNER_TEMP/venv-lib"
+          uv pip install --python "$RUNNER_TEMP/venv-lib/bin/python" dist/inkemu-*.whl
+          "$RUNNER_TEMP/venv-lib/bin/python" -c "import inkemu, inkemu._core"
+          test ! -e "$RUNNER_TEMP/venv-lib/bin/inkemu"
+      - name: build both sdists in another clean venv
         run: |
           uv venv "$RUNNER_TEMP/venv-sdist"
-          uv pip install --python "$RUNNER_TEMP/venv-sdist/bin/python" target/wheels/*.tar.gz
+          uv pip install --python "$RUNNER_TEMP/venv-sdist/bin/python" dist/*.tar.gz
           "$RUNNER_TEMP/venv-sdist/bin/python" -c "import inkemu._core"
+          "$RUNNER_TEMP/venv-sdist/bin/inkemu" --help

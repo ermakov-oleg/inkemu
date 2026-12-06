@@ -31,3 +31,20 @@ build-backend = "maturin"
 
 [tool.maturin]
 bindings = "bin"
+
+[tool.uv]
+# rebuild the binary in the dev environment (`uv run inkemu`) when the Rust side or the page changes
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "../../Cargo.toml" },
+    { file = "../../Cargo.lock" },
+    { file = "../**/*.rs" },
+    { file = "../**/*.lua" },
+    { file = "../**/Cargo.toml" },
+    { file = "../inkcore/assets/fonts/*" },
+    { file = "../inkcore-mlua-sys/lua-5.5.1/*" },
+    { file = "../../web/index.html" },
+    { file = "../../web/style.css" },
+    { file = "../../web/js/**/*" },
+    { file = "../../web/vendor/**/*" },
+]

@@ -17,7 +17,7 @@ def _payload(result) -> dict:
 
 async def _session(state_root: Path):
     params = StdioServerParameters(
-        command="uv", args=["run", "inkemu-mcp"], cwd=ROOT, env={**os.environ, "INKEMU_STATE_ROOT": str(state_root)}
+        command="uv", args=["run", "inkemu", "mcp"], cwd=ROOT, env={**os.environ, "INKEMU_STATE_ROOT": str(state_root)}
     )
     return stdio_client(params), params
 

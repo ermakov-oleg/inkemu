@@ -119,7 +119,8 @@ def server():
 
 
 HELLO = Path(__file__).resolve().parent.parent / "examples" / "hello"
-MCP_BIN = Path(sys.executable).parent / "inkemu-mcp"
+# the native binary of the inkemu-cli dev dependency
+INKEMU_BIN = Path(sys.executable).parent / "inkemu"
 
 
 @pytest.fixture
@@ -134,7 +135,7 @@ def cli(tmp_path, root) -> Callable[..., subprocess.CompletedProcess]:
 
     def run(*args, cwd=None, timeout=60, env=None) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, "-m", "inkemu", *map(str, args)],
+            [str(INKEMU_BIN), *map(str, args)],
             env={**os.environ, "INKEMU_STATE_ROOT": str(root), **(env or {})},
             cwd=cwd or tmp_path,
             capture_output=True,
@@ -201,7 +202,7 @@ def start_serve(tmp_path, root) -> Callable[..., Serve]:
             args.append("--no-open")
         with errfile.open("w") as err, outfile.open("w") as out:
             proc = subprocess.Popen(
-                [sys.executable, "-m", "inkemu", *args, *(["--fresh"] if fresh else []), *map(str, extra)],
+                [str(INKEMU_BIN), *args, *(["--fresh"] if fresh else []), *map(str, extra)],
                 env={**os.environ, "INKEMU_STATE_ROOT": str(root)},
                 cwd=tmp_path,
                 stdin=subprocess.DEVNULL,
@@ -231,11 +232,11 @@ def serve(start_serve) -> Serve:
 
 
 class McpClient:
-    """Synchronous newline-delimited JSON-RPC client of an `inkemu-mcp` process."""
+    """Synchronous newline-delimited JSON-RPC client of an `inkemu mcp` process."""
 
     def __init__(self, env: dict, cwd: Path):
         self.proc = subprocess.Popen(
-            [str(MCP_BIN)],
+            [str(INKEMU_BIN), "mcp"],
             env=env,
             cwd=cwd,
             stdin=subprocess.PIPE,
@@ -266,7 +267,7 @@ class McpClient:
         self._send({"jsonrpc": "2.0", "id": self._id, "method": method, "params": params or {}})
         while True:
             line = self.lines.get(timeout=timeout)
-            assert line is not None, "inkemu-mcp closed stdout"
+            assert line is not None, "inkemu mcp closed stdout"
             msg = json.loads(line)
             if msg.get("id") == self._id:
                 assert "error" not in msg, msg
@@ -293,7 +294,7 @@ class McpClient:
 
 @pytest.fixture
 def mcp(tmp_path, root) -> Callable[..., McpClient]:
-    """`mcp()` starts `inkemu-mcp` with TMPDIR=<tmp>/tmp and the shared state root; closed at teardown."""
+    """`mcp()` starts `inkemu mcp` with TMPDIR=<tmp>/tmp and the shared state root; closed at teardown."""
     clients: list[McpClient] = []
     (tmp_path / "tmp").mkdir()
 
