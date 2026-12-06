@@ -48,10 +48,6 @@ module-name = "inkemu._core"
 manifest-path = "crates/inkemu-py/Cargo.toml"
 features = ["extension-module"]
 include = [
-    { path = "vendor/**/*", format = "sdist" },
-    { path = "patches/**/*", format = "sdist" },
-    { path = "scripts/**/*", format = "sdist" },
-    { path = "assets/**/*", format = "sdist" },
     { path = "rust-toolchain.toml", format = "sdist" },
     { path = "tests/**/*", format = "sdist" },
     { path = "examples/**/*", format = "sdist" },
@@ -71,10 +67,9 @@ cache-keys = [
     { file = "Cargo.lock" },
     { file = "crates/**/*.rs" },
     { file = "crates/**/*.lua" },
-    { file = "assets/fonts/*" },
+    { file = "crates/**/assets/fonts/*" },
+    { file = "crates/inkcore-mlua-sys/lua-5.5.1/*" },
     { file = "crates/**/Cargo.toml" },
-    { file = "patches/**/*" },
-    { file = "vendor/**/*" },
     { file = "rust-toolchain.toml" },
     { file = "web/index.html" },
     { file = "web/style.css" },

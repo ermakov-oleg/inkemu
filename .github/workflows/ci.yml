@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/vendor-lua.sh
       - uses: astral-sh/setup-uv@v10.4.0
       - run: uvx ruff@0.17.6 check
       - run: uvx ruff@0.17.6 format --check
@@ -35,7 +34,6 @@ jobs:
         python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/vendor-lua.sh
       - uses: Swatinem/rust-cache@v2.8.1
       - uses: astral-sh/setup-uv@v10.4.0
         with:
@@ -49,10 +47,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/vendor-lua.sh
       - uses: Swatinem/rust-cache@v2.8.1
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
+      # the Lua forks are upstream code; their package check is the crates job in publish.yml
+      - run: cargo clippy --all-targets --workspace --exclude inkemu-py --exclude inkcore-mlua --exclude inkcore-mlua-sys -- -D warnings
       # inkemu-py is a PyO3 cdylib linked without extension-module and has no tests
       - run: cargo test --workspace --exclude inkemu-py
 
@@ -61,7 +59,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/vendor-lua.sh
       - uses: Swatinem/rust-cache@v2.8.1
       - uses: mymindstorm/setup-emsdk@v14
         with:
@@ -85,7 +82,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/vendor-lua.sh
       - uses: Swatinem/rust-cache@v2.8.1
       - uses: mymindstorm/setup-emsdk@v14
         with:
@@ -110,7 +106,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/vendor-lua.sh
       - uses: Swatinem/rust-cache@v2.8.1
       - uses: astral-sh/setup-uv@v10.4.0
         with:

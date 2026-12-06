@@ -3,7 +3,11 @@ name = "inkcore"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = true
+description = "Core of inkemu: the Xteink X4 Pro InkApp Lua host (Lua 5.5 with 32-bit numbers), drawing and input"
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
 
 [dependencies]
 crc32fast = "1"
@@ -15,7 +19,7 @@ getrandom = "0.3"
 hmac = "0.12"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 md-5 = "0.10"
-mlua = { version = "0.12.2", features = ["lua55", "vendored"] }
+mlua = { package = "inkcore-mlua", version = "=0.12.2", path = "../inkcore-mlua", features = ["lua55", "vendored"] }
 qrcode = { version = "0.15", default-features = false }
 rand_chacha = "0.9"
 serde_json = "1"

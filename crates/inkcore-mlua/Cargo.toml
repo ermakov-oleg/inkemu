@@ -1,0 +1,46 @@
+# mlua 0.12.2 on inkcore-mlua-sys, patched for 32-bit Lua numbers; scripts/update-lua-fork.sh
+[package]
+name = "inkcore-mlua"
+version = "0.12.2"
+edition = "2024"
+rust-version = "1.88"
+description = "mlua 0.12.2 for inkemu: Lua 5.5 with 32-bit integers and floats (LUA_32BITS)"
+license = "MIT"
+repository = "https://github.com/ermakov-oleg/inkemu"
+readme = "README.md"
+publish = true
+
+[lib]
+name = "mlua"
+path = "src/lib.rs"
+# upstream tests need upstream dev-dependencies; the inkcore tests cover this fork
+test = false
+doctest = false
+
+[features]
+# the only configuration this fork is for
+default = ["lua55", "vendored"]
+lua55 = ["ffi/lua55"]
+vendored = ["ffi/vendored"]
+
+[dependencies]
+bstr = { version = "1.0", default-features = false, features = ["std"] }
+either = "1.0"
+ffi = { package = "inkcore-mlua-sys", version = "=0.13.0", path = "../inkcore-mlua-sys" }
+libc = "0.2"
+num-traits = "0.2.14"
+parking_lot = { version = "0.12", features = ["arc_lock"] }
+rustc-hash = "2.0"
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+priority = 0
+check-cfg = [
+    "cfg(tarpaulin_include)",
+    "cfg(force_memory_limit)",
+    'cfg(feature, values("anyhow", "async", "error-send", "lua51", "lua52", "lua53", "lua54", "luajit", "luajit52", "luau", "luau-jit", "luau-vector4", "macros", "mlua_derive", "module", "send", "serde", "userdata-wrappers"))',
+]
+
+# upstream code: the workspace clippy gate is for inkemu's own crates
+[lints.clippy]
+all = { level = "allow", priority = -1 }
