@@ -32,6 +32,25 @@ Real time keeps running while a dialog is open (the Tk window froze it); `tick` 
 A Rust panic aborts the whole module (`WebAssembly.RuntimeError`). The worker reports it, drops the module and
 starts the last opened app on a new module at the next `open`, `reload`, or `cmd` `reload`/`restart`.
 
+## Daemon mode
+
+`inkemu window` (and `inkemu serve`) serve this page with `<html data-backend="daemon">`. There is no worker:
+`daemon.js` `connectDaemon` takes the same page messages and talks HTTP to the daemon, which runs the app and real
+time (`crates/inkemu/src/daemon.rs`):
+
+- `POST /cmd` `{"page": true, "cmd": name, "args": {...}}`, one at a time: `cmd` messages with their fields as
+  `args` and `ifPending` as `args.if_pending`, plus `shot` (a PNG in the state dir) and `stop`. Reply
+  `{"ok", "error"}`, `"shot": path`, `"skipped": true`; a failure goes to the log as an `error` (`other`).
+  `tick` is ignored; `open` and `reload` messages are refused.
+- `GET /poll?since=V&log=L&frame=F` (long poll, up to 25 s): `version`, `stopped`, `window`, `frozen` (paused by a
+  remote command), `status`, `texts`, `errors`, `log` from `L` on, `log_next`, and `frame` (base64 `bits`/`gray`,
+  null when `F` is the current seq). It becomes `ready` (first answer), `frame`, and `state` (with `frozen` and
+  `window`) when the version moved.
+- Extra daemon → page messages: `{type:'note', text}` (a log line, as `saved <path>`), `{type:'disconnected'}`
+  (a failed poll; retried every second without `since`, so the next answer brings a state at once),
+  `{type:'stopped'}` (the last answer; polling ends). A version or `log_next` going backwards means a restarted
+  daemon: the cursors start over.
+
 ## Beyond the plan's protocol
 
 `ready`; `ifPending` on `cmd`; `fixtures` on `reload`; the worker's own lines in `state.log`. `net.js` `perform`

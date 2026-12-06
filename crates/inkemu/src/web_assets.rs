@@ -13,6 +13,7 @@ const FILES: &[(&str, &[u8])] = page_files![
     "style.css",
     "js/app.js",
     "js/core.js",
+    "js/daemon.js",
     "js/github.js",
     "js/net.js",
     "js/pointer.js",

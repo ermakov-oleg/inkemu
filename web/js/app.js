@@ -2,6 +2,7 @@
 import { parseGitHubUrl, parseShareParams, shareUrl, resolveAndList, loadGitHubApp } from './github.js';
 import { fromZip, fromDirectoryHandle, fromFileList } from './sources.js';
 import { PointerInput } from './pointer.js';
+import { connectDaemon } from './daemon.js';
 
 const $ = (id) => document.getElementById(id);
 const TEXT_KINDS = ['text', 'edit'];
@@ -16,6 +17,7 @@ const KEYMAP = {
   Escape: 'back',
 };
 const FONT_SLOTS = ['small', 'medium', 'large'];
+const DAEMON = document.documentElement.dataset.backend === 'daemon';
 
 const canvas = $('screen');
 const g = canvas.getContext('2d');
@@ -30,6 +32,8 @@ let fonts = null; // [small, medium, large] BDF bytes
 let status = null;
 let shownPending = '';
 let waitingFrame = false;
+let disconnected = false;
+let stopped = false;
 
 // ---- log ------------------------------------------------------------------------------------------
 
@@ -50,7 +54,10 @@ const logPage = (text) => logLine(text, 'page');
 function overlay() {
   const el = $('overlay');
   let text = null;
-  if (coreFailed) text = 'The emulator core could not be loaded; see the log.';
+  if (stopped) text = 'The emulator stopped. Run `inkemu window APP` again to start it.';
+  else if (disconnected) text = 'Lost the connection to inkemu; retrying…';
+  else if (DAEMON && !app) text = 'Connecting to inkemu…';
+  else if (coreFailed) text = 'The emulator core could not be loaded; see the log.';
   else if (!ready) text = 'Loading core…';
   else if (loading) text = 'Loading app…';
   else if (!app) text = 'Open an app: paste a GitHub link to its folder, or pick a zip or a folder.';
@@ -59,12 +66,9 @@ function overlay() {
   el.hidden = text === null;
 }
 
-// ---- worker ---------------------------------------------------------------------------------------
+// ---- backend: the Wasm worker, or the daemon ---------------------------------------------------------
 
-const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-
-worker.onmessage = (e) => {
-  const m = e.data;
+function onMessage(m) {
   if (m.type === 'ready') {
     ready = true;
     overlay();
@@ -74,7 +78,22 @@ worker.onmessage = (e) => {
     coreFailed = false;
     overlay();
   } else if (m.type === 'state') {
+    if (DAEMON) {
+      app ??= { appId: m.status.app_id, label: m.status.app_id, source: { kind: 'daemon' } };
+      disconnected = false;
+      overlay();
+    }
     onState(m);
+  } else if (m.type === 'note') {
+    logPage(m.text);
+  } else if (m.type === 'disconnected') {
+    disconnected = true;
+    overlay();
+  } else if (m.type === 'stopped') {
+    stopped = true;
+    app = null; // nothing is left to send input to
+    showTextField(null);
+    overlay();
   } else if (m.type === 'error') {
     if (!ready && m.kind === 'core') coreFailed = true;
     if (['start', 'core', 'load', 'fonts'].includes(m.kind)) {
@@ -87,14 +106,22 @@ worker.onmessage = (e) => {
     logError(m.message);
     overlay();
   }
-};
-worker.onerror = (e) => {
-  coreFailed = !ready;
-  logError(`The emulator worker failed: ${e.message || 'it could not be loaded'}.`);
-  overlay();
-};
+}
 
-const post = (msg) => worker.postMessage(msg);
+let post;
+if (DAEMON) {
+  const daemon = connectDaemon({ post: onMessage });
+  post = (msg) => daemon.handle(msg);
+} else {
+  const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  worker.onmessage = (e) => onMessage(e.data);
+  worker.onerror = (e) => {
+    coreFailed = !ready;
+    logError(`The emulator worker failed: ${e.message || 'it could not be loaded'}.`);
+    overlay();
+  };
+  post = (msg) => worker.postMessage(msg);
+}
 const send = (cmd) => app && post({ type: 'cmd', cmd });
 /** Runs only if the core has a dialog of one of these kinds open right then; otherwise dropped silently. */
 const sendIfPending = (cmd, kinds) => {
@@ -151,7 +178,7 @@ function onState(m) {
   const s = status;
   $('clock').textContent = String(s.time).slice(0, 19).replace('T', ' ');
   const flags = [`net ${s.net}`];
-  if (s.paused) flags.push('paused');
+  if (s.paused) flags.push(m.frozen ? 'paused (remote)' : 'paused');
   if (s.locked) flags.push('locked');
   if (s.pending) flags.push(`dialog: ${s.pending.kind}`);
   if (!s.running && !s.locked) flags.push('stopped (R to reload)');
@@ -290,10 +317,12 @@ $('lock').addEventListener('click', () => {
   toggleLock();
 });
 $('save-png').addEventListener('click', savePng);
+$('stop').addEventListener('click', () => act({ cmd: 'stop' }));
 $('log-clear').addEventListener('click', () => logEl.replaceChildren());
 
 function savePng() {
   if (!app) return;
+  if (DAEMON) return send({ cmd: 'shot' });
   const t = new Date();
   const p = (n) => String(n).padStart(2, '0');
   const stamp = `${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}`;
@@ -476,7 +505,7 @@ $('reread-btn').addEventListener('click', async () => {
 // ---- startup: ?gh=<owner>/<repo>&ref=<ref>&path=<path> ------------------------------------------------
 
 const params = new URLSearchParams(location.search);
-if (params.has('gh')) {
+if (!DAEMON && params.has('gh')) {
   const share = parseShareParams(params);
   if (!share) {
     logError(`The link's app is not valid: gh=${params.get('gh')} (expected ?gh=<owner>/<repo>&ref=<branch>&path=<folder>).`);
