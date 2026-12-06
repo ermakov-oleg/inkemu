@@ -48,6 +48,7 @@ Learn more:
 - [Differences from the device](https://ermakov-oleg.github.io/inkemu/docs/reference/differences/)
 - [Migration](https://ermakov-oleg.github.io/inkemu/docs/migration/)
 - [Changelog](https://ermakov-oleg.github.io/inkemu/docs/changelog/)
+- Working on inkemu itself: [CONTRIBUTING.md](https://github.com/ermakov-oleg/inkemu/blob/main/CONTRIBUTING.md)
 
 API notes from [omer-faruq-xteink/touch-licorice-apps](https://github.com/omer-faruq-xteink/touch-licorice-apps) and
 kycube/x4pro-emu. MIT licence, see [LICENSE](https://github.com/ermakov-oleg/inkemu/blob/main/LICENSE).
