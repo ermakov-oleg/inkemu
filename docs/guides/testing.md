@@ -42,7 +42,7 @@ when `s` is part of any of them.
 
 ## Time
 
-The clock is virtual. It moves only when you move it:
+The clock is virtual:
 
 - `emu.wait(ms)` jumps forward: timers fire and `clock:now().revision` changes. It takes milliseconds or a string
   such as `"500ms"`, `"61s"` or `"2m"`.

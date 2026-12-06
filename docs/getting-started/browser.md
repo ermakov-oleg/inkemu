@@ -42,12 +42,12 @@ The app clock stops while the tab is hidden.
 
 ## Share a link
 
-Share link: `?gh=<owner>/<repo>&ref=<ref>&path=<path>`. It always follows the branch, it is never pinned to a commit.
+A share link names the app in the page address: `?gh=<owner>/<repo>&ref=<ref>&path=<path>`. It always follows the branch, it is never pinned to a commit.
 
 For the example app that is
 `https://ermakov-oleg.github.io/inkemu/?gh=ermakov-oleg/inkemu&ref=main&path=examples/hello`.
 
-## Limits
+## Limits, fixtures and fonts
 
 - Limits: 20 MiB and 2000 files per app; GitHub allows 60 API calls per hour per IP without a token, one call per
   open for a plain branch name (2–3 when the branch name contains `/`).

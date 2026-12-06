@@ -66,7 +66,7 @@ the official contract with `spec/contract.lock`; when the contract changes, the 
 
 - `lint`: `ruff check` and `ruff format --check`.
 - `test`: `pytest` on Ubuntu and macOS with Python 3.11, 3.12, 3.13 and 3.14.
-- `rust`: `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` for the workspace except `inkemu-py`.
+- `rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` for the workspace except `inkemu-py`.
 - `wasm`: builds two `inkcore` examples for `wasm32-unknown-emscripten`, runs them under Node and checks that the Wasm
   frame hash of the hello app equals the native one.
 - `web`: builds the page's Wasm core, stages the Pages artifact (which builds this site), runs clippy on

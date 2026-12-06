@@ -14,7 +14,7 @@ inkemu serve APP        # headless daemon in the foreground
 
 ## Common options
 
-Common options: `--net replay|record|live` (default `replay`), `--fresh` (wipe the app state first),
+`--net replay|record|live` (default `replay`), `--fresh` (wipe the app state first),
 `--time ISO8601` (virtual start time), `--state DIR`, `--fixtures DIR`. `run` also takes `--steps` and `--out DIR`
 (default `.emu/run`: numbered `NNN.png` shots and `texts.json`), prints shot paths and the output of `texts`, `log`
 and `state` steps as they run, and exits 1 if the app raised a Lua error. `window` and `serve` take `--port`
@@ -74,8 +74,8 @@ inkemu window APP       # Tk window + command daemon
 inkemu window examples/hello          # a window: click = tap, drag = swipe, arrows/Enter/Esc = side buttons
 ```
 
-`inkemu window` takes the common options and `--port`. It runs the command daemon as well, so the client commands
-and the [MCP server](mcp.md) work with it.
+`inkemu window` takes the common options and `--port`. It runs the command daemon as well, so the client commands work
+with it.
 
 Everything is headless except the window, which needs Tk (`python3-tk` on Debian/Ubuntu).
 
