@@ -34,6 +34,7 @@ let shownPending = '';
 let waitingFrame = false;
 let disconnected = false;
 let stopped = false;
+let realTime = false; // the daemon's `window`: `inkemu window` rather than `inkemu serve`
 
 // ---- log ------------------------------------------------------------------------------------------
 
@@ -54,7 +55,7 @@ const logPage = (text) => logLine(text, 'page');
 function overlay() {
   const el = $('overlay');
   let text = null;
-  if (stopped) text = 'The emulator stopped. Run `inkemu window APP` again to start it.';
+  if (stopped) text = realTime ? 'The emulator stopped. Run inkemu window again to start it.' : 'The emulator stopped.';
   else if (disconnected) text = 'Lost the connection to inkemu; retrying…';
   else if (DAEMON && !app) text = 'Connecting to inkemu…';
   else if (coreFailed) text = 'The emulator core could not be loaded; see the log.';
@@ -81,6 +82,7 @@ function onMessage(m) {
     if (DAEMON) {
       app ??= { appId: m.status.app_id, label: m.status.app_id, source: { kind: 'daemon' } };
       disconnected = false;
+      realTime = m.window;
       overlay();
     }
     onState(m);

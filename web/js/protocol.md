@@ -47,7 +47,8 @@ time (`crates/inkemu/src/daemon.rs`):
   null when `F` is the current seq). It becomes `ready` (first answer), `frame`, and `state` (with `frozen` and
   `window`) when the version moved.
 - Extra daemon → page messages: `{type:'note', text}` (a log line, as `saved <path>`), `{type:'disconnected'}`
-  (a failed poll; retried every second without `since`, so the next answer brings a state at once),
+  (a failed poll; retried every second without `since`, so the next answer brings a state at once; until then
+  input is dropped, with one note per disconnect),
   `{type:'stopped'}` (the last answer; polling ends). A version or `log_next` going backwards means a restarted
   daemon: the cursors start over.
 

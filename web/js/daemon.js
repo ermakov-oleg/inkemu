@@ -18,8 +18,25 @@ export function connectDaemon({ post, fetchFn = globalThis.fetch, base = '', ret
   let frameSeq = null;
   let readyPosted = false;
   let down = false;
+  let dropNoted = false;
+
+  // a throwing page handler must not end polling or the command queue
+  function tell(msg) {
+    try {
+      post(msg);
+    } catch (e) {
+      console.error(e);
+    }
+  }
 
   async function command({ cmd, ifPending }) {
+    if (down) {
+      if (!dropNoted) {
+        dropNoted = true;
+        tell({ type: 'note', text: 'the emulator is not reachable; input is dropped until it is back' });
+      }
+      return;
+    }
     const { cmd: name, ...args } = cmd;
     if (ifPending) args.if_pending = ifPending;
     let error;
@@ -32,11 +49,11 @@ export function connectDaemon({ post, fetchFn = globalThis.fetch, base = '', ret
       // 400 and 403 carry the same {ok, error} body
       const reply = await r.json();
       if (!reply.ok) error = reply.error;
-      else if (reply.shot) post({ type: 'note', text: `saved ${reply.shot}` });
+      else if (reply.shot) tell({ type: 'note', text: `saved ${reply.shot}` });
     } catch (e) {
       error = e?.message ?? e;
     }
-    if (error !== undefined) post({ type: 'error', kind: 'other', message: `${name}: ${error}` });
+    if (error !== undefined) tell({ type: 'error', kind: 'other', message: `${name}: ${error}` });
   }
 
   function pollUrl() {
@@ -59,7 +76,8 @@ export function connectDaemon({ post, fetchFn = globalThis.fetch, base = '', ret
       } catch {
         if (!down) {
           down = true;
-          post({ type: 'disconnected' });
+          dropNoted = false;
+          tell({ type: 'disconnected' });
         }
         await new Promise((resolve) => setTimer(resolve, retryMs));
         continue;
@@ -73,21 +91,21 @@ export function connectDaemon({ post, fetchFn = globalThis.fetch, base = '', ret
       down = false;
       if (!readyPosted) {
         readyPosted = true;
-        post({ type: 'ready' });
+        tell({ type: 'ready' });
       }
       if (body.frame) {
         const f = body.frame;
         frameSeq = f.seq;
-        post({ type: 'frame', w: f.w, h: f.h, bits: fromBase64(f.bits), gray: f.gray ? fromBase64(f.gray) : null, seq: f.seq });
+        tell({ type: 'frame', w: f.w, h: f.h, bits: fromBase64(f.bits), gray: f.gray ? fromBase64(f.gray) : null, seq: f.seq });
       }
       if (body.version !== version || reconnected) {
         version = body.version;
         logNext = body.log_next;
         const { status, texts, errors, log, frozen, window } = body;
-        post({ type: 'state', status, texts, errors, log, frozen, window });
+        tell({ type: 'state', status, texts, errors, log, frozen, window });
       }
       if (body.stopped) {
-        post({ type: 'stopped' });
+        tell({ type: 'stopped' });
         return;
       }
     }
@@ -101,9 +119,9 @@ export function connectDaemon({ post, fetchFn = globalThis.fetch, base = '', ret
         return; // the daemon runs real time
       case 'open':
       case 'reload':
-        return post({ type: 'error', kind: 'other', message: `${msg.type}: not available in the window` });
+        return tell({ type: 'error', kind: 'other', message: `${msg.type}: not available in the window` });
       default:
-        post({ type: 'error', kind: 'other', message: `unknown message ${msg.type}` });
+        tell({ type: 'error', kind: 'other', message: `unknown message ${msg.type}` });
     }
   }
 
@@ -112,7 +130,7 @@ export function connectDaemon({ post, fetchFn = globalThis.fetch, base = '', ret
   return {
     /** Messages run one at a time, in order. */
     handle(msg) {
-      queue = queue.then(() => handle(msg));
+      queue = queue.then(() => handle(msg)).catch((e) => tell({ type: 'error', kind: 'other', message: `${msg.type}: ${e?.message ?? e}` }));
       return queue;
     },
   };

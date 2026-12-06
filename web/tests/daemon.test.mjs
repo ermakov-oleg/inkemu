@@ -8,13 +8,13 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const b64 = (bytes) => Buffer.from(bytes).toString('base64');
 const reply = (body, status = 200) => ({ status, ok: status === 200, json: async () => body });
 
-function harness() {
+function harness({ post } = {}) {
   const msgs = [];
   const requests = [];
   const timers = [];
   const fetchFn = (url, init = {}) =>
     new Promise((resolve, reject) => requests.push({ url, init, resolve, reject, answered: false }));
-  const d = connectDaemon({ post: (m) => msgs.push(m), fetchFn, retryMs: 250, setTimer: (f, ms) => timers.push({ f, ms }) });
+  const d = connectDaemon({ post: post?.(msgs) ?? ((m) => msgs.push(m)), fetchFn, retryMs: 250, setTimer: (f, ms) => timers.push({ f, ms }) });
   const open = (path) => requests.filter((r) => !r.answered && r.url.startsWith(path));
   const take = (path) => {
     const [r] = open(path);
@@ -237,4 +237,59 @@ test('base prefixes every URL', async () => {
   d.handle({ type: 'cmd', cmd: { cmd: 'unlock' } });
   await settle();
   assert.deepEqual(urls, ['http://127.0.0.1:7000/poll', 'http://127.0.0.1:7000/cmd']);
+});
+
+test('a page handler that throws once does not end polling', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let thrown = false;
+  const h = harness({
+    post: (msgs) => (m) => {
+      if (m.type === 'frame' && !thrown) {
+        thrown = true;
+        throw new Error('draw failed');
+      }
+      msgs.push(m);
+    },
+  });
+  await h.poll(snap());
+  assert.deepEqual(h.types(), ['ready', 'state']);
+  assert.deepEqual(h.nextPollQuery(), { since: '3', log: '2', frame: '1' });
+  await h.poll(snap({ version: 4, frame: { ...snap().frame, seq: 2 } }));
+  assert.deepEqual(h.types(), ['ready', 'state', 'frame', 'state']);
+});
+
+test('a message that fails once does not stop the queue', async () => {
+  const h = harness();
+  h.d.handle({ type: 'cmd' });
+  const next = h.d.handle({ type: 'cmd', cmd: { cmd: 'lock' } });
+  await settle();
+  assert.equal(h.take('error').length, 1);
+  assert.deepEqual((await h.answerCmd({ ok: true, error: null })).body, { page: true, cmd: 'lock', args: {} });
+  await next;
+});
+
+test('while disconnected, input is dropped with one note per disconnect', async () => {
+  const h = harness();
+  await h.poll(snap());
+  await h.failPoll();
+  h.msgs.length = 0;
+  h.d.handle({ type: 'cmd', cmd: { cmd: 'key', name: 'ok' } });
+  h.d.handle({ type: 'cmd', cmd: { cmd: 'stop' } });
+  await settle();
+  assert.equal(h.open('/cmd').length, 0);
+  assert.deepEqual(h.msgs, [{ type: 'note', text: 'the emulator is not reachable; input is dropped until it is back' }]);
+
+  h.timers.shift().f();
+  await settle();
+  await h.poll(snap({ frame: null, log: [] }));
+  h.d.handle({ type: 'cmd', cmd: { cmd: 'lock' } });
+  await settle();
+  assert.equal(h.open('/cmd').length, 1, 'input goes out again once a poll succeeds');
+  await h.answerCmd({ ok: true, error: null });
+
+  await h.failPoll();
+  h.msgs.length = 0;
+  h.d.handle({ type: 'cmd', cmd: { cmd: 'unlock' } });
+  await settle();
+  assert.deepEqual(h.types(), ['note'], 'a new disconnect notes again');
 });
