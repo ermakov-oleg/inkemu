@@ -8,6 +8,7 @@ for errors. For a first test, see [Python and pytest](../getting-started/python.
 ```python
 from inkemu import Emu
 
+
 def test_app(tmp_path):
     emu = Emu("apps/weather", state_dir=tmp_path / "state", start_time="2026-11-20T09:00:00")
 ```
