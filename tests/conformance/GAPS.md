@@ -37,6 +37,10 @@ Already green and pinned: `09/storage_usage`, `09/storage_name_valid`, `09/stora
 
 Already green and pinned: `12/log_and_clock`, `12/clock_fields` (date and time fields, epoch and local seconds), `12/clock_snapshot`, `12/log_returns_nothing`, `12/clock_millis`, `12/log_methods`, `12/clock_revision_start`, `12/clock_weekday_sunday`, `12/clock_weekday_saturday`.
 
+## §13 Device state, §17 Optional capabilities
+
+Already green and pinned: `13/shake_absent` (the emulated X4 Pro has no shake to turn pages: `capabilities.shake` is not true and `ctx.device.shake` is nil; the key is absent from `ctx.capabilities` as in the 26112001 inventory). Not covered: `ctx.device:shake()` itself and the X4 Classic bottom-key order of §4 (inkemu emulates the X4 Pro only), and the manifest's `requires`, which inkemu does not check at all: an app that lists a capability the host lacks or does not know (`shake` on the X4 Pro, an unknown name) still starts, where §17 says installation is refused (contract only, not measured).
+
 ## §14 Networking
 
 All network checks use replay fixtures on `.test` hosts, so they pass the same way on any core that answers fixtures. Unverified on 26112001 (no radio in the probe): completion of `PUT`, `PATCH`, `DELETE` and the rest; the checks follow the contract (note N1 in `spec/deviations.md`).

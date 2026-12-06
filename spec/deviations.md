@@ -1,6 +1,6 @@
 # Deviations from the API contract
 
-inkemu is checked against the official InkApp API contract, locked at `api-2.33.1` (see `spec/contract.lock`;
+inkemu is checked against the official InkApp API contract, locked at `api-2.33.2` (see `spec/contract.lock`;
 `tools/spec_sync.py` compares the lock with upstream). The conformance checks in `tests/conformance/` pin the rules they cover; `tests/conformance/GAPS.md` lists what is pending or not covered.
 
 Rule: the reader beats the contract only when the behaviour was measured on firmware 26112001. Then inkemu follows

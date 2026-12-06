@@ -16,7 +16,7 @@ network responses.
   <img src="https://raw.githubusercontent.com/ermakov-oleg/inkemu/main/docs/images/lockscreen.png" width="300" alt="The lock screen of the hello example">
 </p>
 
-inkemu follows the official InkApp API contract 2.33.1. Where firmware 26112001 was measured on a reader and differs
+inkemu follows the official InkApp API contract 2.33.2. Where firmware 26112001 was measured on a reader and differs
 from the contract, inkemu follows the reader (`spec/deviations.md`). Some behaviour is still unverified on the device
 (see "Differences from the device"), so treat inkemu as a development aid, not as a reference of the firmware. What
 changed between releases is in [CHANGELOG.md](https://github.com/ermakov-oleg/inkemu/blob/main/CHANGELOG.md).
@@ -547,7 +547,9 @@ the start with an error. From each file inkemu takes:
   `screen.occlusion`. No BLE, no WebSocket.
 - `ctx.capabilities` reports what inkemu emulates, except that `image_transform` is true as on the device: `dialog frontlight image_decode image_transform pattern reader ui`
   are true, `ble identity nn ttf` false. The device reports `ble dialog frontlight identity image_decode
-  image_transform nn pattern reader ui` as true and `ttf` as false.
+  image_transform nn pattern reader ui` as true and `ttf` as false. Neither has `shake` (2.33.2): shake to turn pages
+  is an X4 Classic capability, so `ctx.device.shake` is nil, as on the X4 Pro. inkemu does not emulate the X4 Classic.
+- The manifest's `requires` is not checked: an app listing a capability inkemu lacks or does not know still starts.
 - Docked input (`ctx.input:edit`) is a dialog plate in the bottom `keyboard_h` rows, where the keyboard is. Input
   is routed as §4 says: a pointer belongs to the side where it went down, so one going down above the keyboard and
   outside `rect` reaches the app (`ctx.ui` fields switch and buttons work during an edit), one in `rect` or

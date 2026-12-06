@@ -1,0 +1,9 @@
+{
+  "spec": "§13",
+  "about": "the emulated X4 Pro has no motion sensor: capabilities.shake is not true and ctx.device.shake is nil, so apps fall back to keys",
+  "expect": {
+    "capabilities.shake": {"value": false, "spec": "§17"},
+    "device.shake": {"value": "nil", "spec": "§13"}
+  },
+  "errors": []
+}
