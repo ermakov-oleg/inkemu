@@ -7,6 +7,33 @@ The `inkemu` command runs an app from the shell, without writing Python. Pick th
 - `inkemu serve` keeps the app running without a window and takes commands from another shell.
 - `inkemu window` shows the app in a desktop window; see [The window](#the-window).
 
+## Install
+
+`inkemu` is one native binary for macOS (arm64, x86_64) and Linux (x86_64, aarch64), with no Python needed to run
+it. Install it in one of three ways:
+
+- From PyPI, as the `inkemu-cli` package. As a dev dependency of your app project it is pinned with the project,
+  and `uv run inkemu ...` runs that version; `uv tool` or `pipx` put it on your `PATH` instead:
+
+    ```bash
+    uv add --dev inkemu-cli
+    uv tool install inkemu-cli   # or: pipx install inkemu-cli
+    ```
+
+- With Cargo, built from source on your machine:
+
+    ```bash
+    cargo install inkemu
+    ```
+
+- As a ready binary: download the archive for your platform from
+  [GitHub Releases](https://github.com/ermakov-oleg/inkemu/releases), unpack it and put `inkemu` on your `PATH`.
+
+`inkemu-cli` has only the command. For `Emu` in pytest, add the `inkemu` package too; see
+[Python and pytest](../getting-started/python.md).
+
+## Commands
+
 ```bash
 inkemu run APP --steps "..."   # one-shot, no window
 inkemu serve APP        # headless daemon in the foreground

@@ -4,12 +4,15 @@ Install inkemu, run an app once from the command line, then write your first pyt
 
 ## Install
 
+In your app project, add two dev dependencies: the `inkemu` library with `Emu` for your tests, and `inkemu-cli`, the
+`inkemu` command.
+
 ```bash
-uv tool install inkemu      # or: pipx install inkemu
+uv add --dev inkemu inkemu-cli
 ```
 
-or as a dev dependency of your app project: `uv add --dev inkemu` (then prefix the commands with `uv run`). Your tests
-import `Emu` from that project's environment.
+Run the commands with `uv run` (`uv run inkemu run ...`), so the project's pinned version runs. The command also
+installs with Cargo or as a ready binary; see [Install](../guides/cli.md#install).
 
 Python 3.11+, macOS or Linux. Everything on this page runs headless; [the window](../guides/cli.md#the-window) is a
 page in your browser.
