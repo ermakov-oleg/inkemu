@@ -11,7 +11,7 @@ else, inkemu does what the reader does:
 - `ctx.input.keyboard_h` is 436, not the 340 the contract lists for the X4 Pro.
 - `polyline` and `polygon` with more than 128 points return `nil, "limit_exceeded"`, not `invalid_argument`. Too few
   points or an odd array is still `invalid_argument`.
-- A filled `polygon` covers the pixels whose centre is inside it and draws no outline.
+- A filled `polygon` draws no outline.
 - `ctx.ui`:
   - an `emphasis` button is drawn filled for every package; the contract draws it with a 3 px stroke before API 2.14;
   - `ui:handle_event` with a key of phase `repeat` returns `nil, "invalid_argument"`;
@@ -28,7 +28,8 @@ else, inkemu does what the reader does:
     `w = "fit"`;
   - in a frame, a `row` or `column` that refuses a child (`invalid_argument`) or runs past the 128 controls of a frame
     (`limit_exceeded`) keeps the container and the children before it: they are drawn, hit and take focus. The
-    contract draws nothing of it.
+    contract draws nothing of it. From API 2.15 the sizing fields of the whole tree are checked first, so a bad
+    sizing field refuses the call before anything is drawn.
 
 ## Not emulated or not verified
 
@@ -105,7 +106,7 @@ else, inkemu does what the reader does:
   - `color` outside 0–15: inkemu applies the same threshold (below 8 is white);
   - `g:clear(color)` in a normal frame, which keeps the 0.1 rule (0 white, any other number black, not the 8–15
     threshold); in a gray frame it clears to the colour's step like the other calls;
-  - the `fill` option of shapes, which uses Python-style truthiness in inkemu (0, `""` and `{}` are false);
+  - the `fill` option of shapes, which inkemu takes as false for 0, `""` and `{}`, unlike Lua;
   - text options the contract leaves open: `line_gap` outside 0–255 (inkemu clamps it), an unknown `wrap` or
     `overflow` (inkemu: the default), a newline at the very end of the text (inkemu: no empty line after it),
     `consumed` when `ellipsis` took characters off the last line (inkemu: the bytes up to the kept ones), a

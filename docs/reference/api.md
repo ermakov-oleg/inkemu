@@ -127,7 +127,7 @@ covers the app, a gray frame is drawn as a normal one and presented as `"full"`.
 
 ## Grey
 
-Grey, as on the reader: the canvas of a normal frame is 1-bit, and grey is a pattern of black and white pixels.
+Grey: the canvas of a normal frame is 1-bit, and grey is a pattern of black and white pixels.
 
 - `color` is a threshold on the device's scale of 0 (paper) to 15 (ink): 0–7 draw white and 8–15 black in `rect`,
   `circle`, `arc`, `line`, `polygon`, `polyline`, `text` and `text_box`. Without `color` they draw black.
@@ -167,7 +167,7 @@ Grey, as on the reader: the canvas of a normal frame is 1-bit, and grey is a pat
   or a confirm is open.
 - `image`, `qr`, `json`, `base64` (`encode` with `{url = true}`, `decode`), `hex`, `url` (`encode`, `decode`, `query`), `zlib`, `random` (`uuid`, `bytes` of 1 to 1024).
 - `hash`: `sha256`, `md5` and `hmac_sha256` return the raw digest bytes (use `ctx.hex:encode` for text); `sha1` returns the
-  20 raw bytes too; `crc32` returns a signed 32-bit integer (values from 2^31 wrap to negative); all as on the reader.
+  20 raw bytes too; `crc32` returns a signed 32-bit integer (values from 2^31 wrap to negative).
 - `screen` (`width`, `height`, `orientation`, `set_orientation`, `gray_levels` = 2, `gray_still` = 4),
   `frontlight` (`get`, `set`, `reset`), `system` (`can_open`, `open`, `act`: `refresh`, `sleep`), `i18n`
   (`locale`), `perf` (`info` = `{tick_us, draw_us, cmd_count, image_count, asset_hit, asset_miss, draw_frame}`:
@@ -182,8 +182,7 @@ offset_minutes revision valid`.
 
 ## `ctx.ui`
 
-`ctx.ui` is the reader's control library written again in Lua from the contract and from the reader's behaviour.
-It runs in the app's Lua state in an environment of its own, and its
+`ctx.ui` follows the contract and, where the two differ, the reader. It runs in the app's Lua state in an environment of its own, and its
 instructions count against the app's budget. `ctx.capabilities.ui` is true without `"requires": ["ui"]`, and the
 package manifest's `api` decides which rules apply.
 

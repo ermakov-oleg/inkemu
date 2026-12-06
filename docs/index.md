@@ -28,8 +28,8 @@ responses.
 
 ## How close it is to the reader
 
-inkemu follows the official InkApp API contract 2.33.2. Where the reader does something else,
-inkemu follows the reader. Some behaviour is still unverified on the device; both are listed on
+inkemu follows the official InkApp API contract 2.33.2. Where the reader differs from the contract, inkemu follows
+the reader. Some behaviour is still unverified on the device. Both lists are on
 [Differences from the device](reference/differences.md). Treat inkemu as a development aid, not as a reference of
 the firmware. What changed between releases is in
 [Changelog](changelog.md).
