@@ -1,7 +1,7 @@
-# Development
+# Contributing
 
 How the repository is laid out, how to build and test it, and what CI checks. This page is for working on inkemu
-itself; to use it, start at [Python and pytest](getting-started/python.md).
+itself; to use it, start at [the documentation](https://ermakov-oleg.github.io/inkemu/docs/).
 
 ## How it fits together
 
@@ -14,7 +14,7 @@ daemon and the MCP server are Rust too; only the window is still Python (Tk).
 | `crates/inkcore-wasm` | The core for the web page: a small C ABI with JSON commands, built by `scripts/build-web.sh` as an emscripten ES module and wrapped by `web/js/core.js`. |
 | `crates/inkemu` | The native shell around `inkcore` (the app folder and the state directory on disk): the `inkemu` command line, the command daemon and the stdio MCP server (`inkemu-mcp`). |
 | `crates/inkemu-py` | The PyO3 module `inkemu._core`: the native session behind the Python `Emu`, and the entry points of the CLI and the MCP server. |
-| `src/inkemu` | The Python package: `Emu` over `inkemu._core`, [the window](guides/cli.md#the-window), and the `inkemu` and `inkemu-mcp` scripts, which hand every command but `window` to the Rust code in `inkemu._core`. |
+| `src/inkemu` | The Python package: `Emu` over `inkemu._core`, [the window](https://ermakov-oleg.github.io/inkemu/docs/guides/cli/#the-window), and the `inkemu` and `inkemu-mcp` scripts, which hand every command but `window` to the Rust code in `inkemu._core`. |
 | `web/` | The browser page. |
 
 ## Build and test
@@ -42,7 +42,7 @@ python3 -m http.server -d web        # then open http://localhost:8000
 node --test 'web/tests/**/*.test.mjs'
 ```
 
-## This site
+## The documentation site
 
 The documentation is an mkdocs-material site in `docs/`, built from the `docs` dependency group:
 
@@ -51,14 +51,25 @@ uv run --only-group docs mkdocs serve    # preview at http://127.0.0.1:8000
 scripts/stage-pages.sh OUT_DIR           # the Pages artifact: the emulator at the root, these docs under docs/
 ```
 
-`scripts/stage-pages.sh` needs `scripts/build-web.sh` first and builds the site with `--strict`. Some pages include
-files from outside `docs/` as they are: `CHANGELOG.md`, `spec/deviations.md` and `tests/conformance/GAPS.md`.
+`scripts/stage-pages.sh` needs `scripts/build-web.sh` first and builds the site with `--strict`. The Changelog page
+includes `CHANGELOG.md` as it is. The site is written for app authors; the conformance checks, the deviations and
+other notes about inkemu itself stay in the repository.
 
 ## Conformance and the contract
 
-The conformance checks and their gaps are on [Conformance](reference/conformance.md). `tools/spec_sync.py` compares
-the official contract with `spec/contract.lock`; when the contract changes, the `spec-sync` skill in
-`.claude/skills/spec-sync/` walks through updating the checks, the deviations and the lock.
+[`tests/conformance/`](tests/conformance/) holds one small Lua app plus JSON expectations per rule of the official
+API contract; its [README](tests/conformance/README.md) describes the format.
+`uv run python tools/conformance.py [SECTION ...]` runs them and `uv run pytest -q tests/test_conformance.py` does the
+same under pytest.
+[`tests/conformance/GAPS.md`](tests/conformance/GAPS.md) lists the rules each section pins and what no check covers
+yet, and [`tests/conformance/pending.json`](tests/conformance/pending.json) holds the checks known to fail (none now). Where the
+reader was measured and differs from the contract, inkemu follows the reader; each case is in
+[`spec/deviations.md`](spec/deviations.md).
+
+[`tools/spec_sync.py`](tools/spec_sync.py) compares the official contract with
+[`spec/contract.lock`](spec/contract.lock) (the lock keeps only hashes, no contract text). When the contract changes,
+the `spec-sync` skill in [`.claude/skills/spec-sync/`](.claude/skills/spec-sync/SKILL.md) walks through updating the
+checks, the deviations and the lock.
 
 ## CI
 

@@ -60,9 +60,6 @@ nav:
       - Supported API: reference/api.md
       - State on disk: reference/state.md
       - Differences from the device: reference/differences.md
-      - Deviations from the contract: reference/deviations.md
-      - Conformance: reference/conformance.md
   - Migration: migration.md
   - Changelog: changelog.md
-  - Development: development.md
   - Open the emulator: https://ermakov-oleg.github.io/inkemu/

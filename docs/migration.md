@@ -43,7 +43,7 @@ The CLI, the command daemon and the MCP server are Rust now and drop the Python 
 ### Docked input
 
 - `ctx.input:edit` raises a Lua error for an option of the wrong type (`multiline = "yes"`, `kind = 5`, a `rect`
-  without `h`, an `on_end` that is not a function), as §0 says; a value of the right type out of range is still
+  without `h`, an `on_end` that is not a function), as the contract says; a value of the right type out of range is still
   `nil, "invalid_argument"`. 0.2 returned `invalid_argument` for both. So `ui:handle_event` on such a field raises.
 - While a docked edit is open, a pointer that goes down outside its `rect` and above the keyboard, and the `up`,
   `down`, `left` and `right` keys, reach the app; `ok` is the confirm key. 0.2 sent all input to the edit. The edit's
@@ -54,8 +54,8 @@ The CLI, the command daemon and the MCP server are Rust now and drop the Python 
 Apps and tests written for 0.1 meet these changes; [CHANGELOG.md](https://github.com/ermakov-oleg/inkemu/blob/main/CHANGELOG.md)
 has the rest of 0.2.
 
-- `g:round_rect`, `g:measure`, `g:measure_text`, `g:fill_pattern` and `g:pattern_rect` are removed because firmware
-  26112001 has none of them. Use `g:rect(x, y, w, h, {radius = r})`, `font:measure(text)` (for example
+- `g:round_rect`, `g:measure`, `g:measure_text`, `g:fill_pattern` and `g:pattern_rect` are removed because the reader's
+  firmware has none of them. Use `g:rect(x, y, w, h, {radius = r})`, `font:measure(text)` (for example
   `ctx.fonts.medium:measure("Hi")`) and `g:pattern`. There is no compatibility mode.
 - A `g` kept after its callback returns `nil, "inactive"` instead of drawing into the next frame.
 - `clock:now().weekday` counts from Sunday = 0 (0.1: Sunday = 1), and `revision` starts at 1 (0.1: 0).
@@ -78,9 +78,9 @@ has the rest of 0.2.
   `ed:close()` returns the final text, `on_end` gets `how = "back"` instead of `"cancel"`, bad options return
   `nil, "invalid_argument"`, and a second edit returns `nil, "busy"` instead of replacing the first. `input:text`
   returns `nil, "busy"` while a text input, an edit or a confirm is open, and `dialog:confirm` while an edit is.
-- Circles and arcs follow the pixel rules of §6: half a pixel smaller than in 0.1, an arc of whole turns draws
+- Circles and arcs follow the contract's pixel rules: half a pixel smaller than in 0.1, an arc of whole turns draws
   nothing, and a filled `arc` is a stroke, not a pie slice.
-- Polygons and thick lines are drawn as firmware 26112001 draws them: a filled `polygon` has no outline (0.1 also
+- Polygons and thick lines are drawn as the reader draws them: a filled `polygon` has no outline (0.1 also
   stroked its edges, one pixel more along the lower and right sides), a `line` or `polyline` thicker than 1 has round
   ends instead of square ones, and `polyline` adds no joints of its own. Thick lines of even width along an axis are
   thinner: width 2 covers 1 row instead of 0.1's 2, width 4 covers 3 rows instead of 4 (not verified on the device,
@@ -109,19 +109,19 @@ has the rest of 0.2.
   `nil, "invalid_argument"` (0.1 took any name up to 255 bytes). A file already in `files/` with another name is not
   loaded. `write` of more than 262144 bytes and every quota overrun return `nil, "limit_exceeded"` (0.1: `no_space`),
   and `remove` of an absent file returns true.
-- `ctx.files` follows §29: names of 1 to 128 bytes without `/ \ : * ? " < > | ~`, a leading `.` or device names
+- `ctx.files` follows the contract: names of 1 to 128 bytes without `/ \ : * ? " < > | ~`, a leading `.` or device names
   (a space inside is legal now); names differing only in case are one file; `list()` returns `{name, size}` items,
   not bare names; `read(name, offset, len)` returns at most `len` bytes (default and largest 65536) instead of the
   whole file; the folder has no byte quota, and a 513th file is `limit_exceeded`. A `write` or `append` of more than
   262144 bytes and every quota overrun return `nil, "limit_exceeded"` (0.1: `no_space`), `remove` of an absent file
   returns true, and `append` checks the name like `write`.
 - `--fresh` seeding skips fixture files whose names `ctx.storage` would refuse (uppercase, braces).
-- `ctx.net:request` answers follow §14: the 0.1 fields `code` and `error` are gone (read `status` and `err`), a
+- `ctx.net:request` answers follow the contract: the 0.1 fields `code` and `error` are gone (read `status` and `err`), a
   complete answer has `ok = true` with any status, and an answer without a response (`no_fixture`, `no_network`,
   `timeout`) has `ok = false` and no `status` or `body` (0.1: `status = 0`). A body over 131072 bytes is cut there
   with `err = "limit_exceeded"`; `bytes` stays the full size.
 - `request` takes one request at a time: another one before the answer returns `nil, "busy"`, so start the next one
-  in the callback (or with `ctx:after`). The method must be one of the 13 of §14, uppercase (0.1 upper-cased `post`
+  in the callback (or with `ctx:after`). The method must be one of the 13 the contract lists, uppercase (0.1 upper-cased `post`
   and never answered others). Bad options return `nil, "invalid_argument"` instead of starting a request: a missing
   or non-string `url` (0.1 raised), a `body` on `GET` or `HEAD`, `timeout_ms` outside 1000..60000 or fractional,
   more than 16 headers, a header name over 64 bytes, headers over 65536 bytes in all, CR, LF or NUL in a header
@@ -131,12 +131,12 @@ has the rest of 0.2.
   needs the body's `body_sha256`. Such fixtures with a `null` hash (recorded by early 0.2 builds, since 0.1 never
   answered those methods, or written by hand) no longer match; record them again or add the hash. `GET` and `POST`
   fixtures stay valid.
-- A request body without a `content-type` header goes out as `text/plain; charset=utf-8` (§14). 0.1's native
+- A request body without a `content-type` header goes out as `text/plain; charset=utf-8`, as the contract says. 0.1's native
   `live` and `record` sent `application/x-www-form-urlencoded`, so a server that relied on that now needs an
   explicit `content-type` header from the app.
 - `ctx.net:keep_wifi(ms)` returns nothing (0.1: one nil) and returns `nil, "invalid_argument"` for a number that is
   not an integer from -1 to 2147483647.
-- Lock screen (§15): the first session's `ctx.lock.reason` is `"first"` (0.1: `"lock"`); wakes are aligned to
+- Lock screen: the first session's `ctx.lock.reason` is `"first"` (0.1: `"lock"`); wakes are aligned to
   whole multiples of `interval_sec` in local time, so the first one may come sooner than `interval_sec` after
   locking (0.1: every `interval_sec` from the lock); `interval_sec` defaults to 60 and is clamped to 30..3600 (0.1:
   no block value, no wakes); a networked session stops waiting 28 s after it started and cancels what is left
