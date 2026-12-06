@@ -1438,6 +1438,38 @@ mod tests {
     }
 
     #[test]
+    fn poll_has_a_snapshot_as_soon_as_daemon_json_appears() {
+        let _one = SERVE_LOOP.lock().unwrap_or_else(PoisonError::into_inner);
+        SIGINT.store(false, Ordering::SeqCst);
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let mut s = hello(tmp.path());
+        // no wait: a poll before the first snapshot would get the 503 at once
+        let d = Daemon::open(0, false, Duration::ZERO).unwrap();
+        let watch = root.clone();
+        let h = thread::spawn(move || {
+            let info = loop {
+                match read_info(&watch) {
+                    Some(info) => break info,
+                    None => thread::sleep(Duration::from_millis(1)),
+                }
+            };
+            let polled = std::panic::catch_unwind(|| {
+                let (code, _, body) = request(info.port, "GET", "/poll", &[], b"");
+                (code, serde_json::from_slice::<Value>(&body).ok())
+            });
+            // the loop must stop whatever the poll gave
+            let stopped = post_command(info.port, "stop", &Map::new());
+            (polled, stopped.is_ok())
+        });
+        serve_on(&mut s, d, &root, |_| {}).unwrap();
+        let (polled, stopped) = h.join().unwrap();
+        let (code, v) = polled.unwrap();
+        assert_eq!((code, stopped), (200, true));
+        assert_eq!(v.unwrap()["version"], json!(1));
+    }
+
+    #[test]
     fn window_daemon_runs_real_time_and_stop_wakes_the_poll() {
         let _one = SERVE_LOOP.lock().unwrap_or_else(PoisonError::into_inner);
         SIGINT.store(false, Ordering::SeqCst);
