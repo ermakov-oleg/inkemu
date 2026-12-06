@@ -520,7 +520,7 @@ fn days_in_month(y: i32, m: u32) -> u32 {
 }
 
 #[cfg(unix)]
-fn local_offset_at_utc(utc_sec: i64) -> i32 {
+pub(crate) fn local_offset_at_utc(utc_sec: i64) -> i32 {
     let t = utc_sec as libc::time_t;
     // SAFETY: localtime_r writes only into the tm we pass.
     unsafe {
@@ -554,7 +554,7 @@ fn local_offset_of_wall(wall_sec: i64) -> i32 {
 }
 
 #[cfg(not(unix))]
-fn local_offset_at_utc(_utc_sec: i64) -> i32 {
+pub(crate) fn local_offset_at_utc(_utc_sec: i64) -> i32 {
     0
 }
 
