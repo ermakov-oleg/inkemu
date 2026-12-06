@@ -604,6 +604,10 @@ fn serve_on(
     }
 }
 
+/// The serve loops that must not see another test's SIGINT.
+#[cfg(test)]
+pub(crate) static SERVE_LOOP: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1221,9 +1225,6 @@ mod tests {
         assert_eq!(v["error"], json!("x"));
         h.join().unwrap();
     }
-
-    /// The serve loops that must not see another test's SIGINT.
-    static SERVE_LOOP: Mutex<()> = Mutex::new(());
 
     #[cfg(unix)]
     #[test]

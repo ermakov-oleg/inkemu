@@ -64,8 +64,17 @@ fn parser() -> Command {
         .disable_version_flag(true);
     cmd = cmd
         .subcommand(
-            common(Command::new("window").about("open the emulator window and the command daemon"))
-                .arg(daemon_port()),
+            common(
+                Command::new("window")
+                    .about("open the emulator in the browser with the command daemon"),
+            )
+            .arg(daemon_port())
+            .arg(
+                Arg::new("no-open")
+                    .long("no-open")
+                    .action(ArgAction::SetTrue)
+                    .help("print the address, do not open a browser"),
+            ),
         )
         .subcommand(
             common(Command::new("serve").about("headless daemon in the foreground"))
@@ -205,6 +214,32 @@ fn opt(sub: &ArgMatches, name: &str) -> Option<String> {
     sub.get_one::<String>(name).cloned()
 }
 
+/// Starts the system opener without waiting for it; a failure is only reported.
+fn open_browser(url: &str, err: &mut dyn Write) {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let spawned = std::process::Command::new(opener)
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match spawned {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(e) => {
+            let _ = writeln!(
+                err,
+                "inkemu: cannot open a browser ({e}); open the address yourself"
+            );
+        }
+    }
+}
+
 fn session_command(
     name: &str,
     sub: &ArgMatches,
@@ -214,6 +249,23 @@ fn session_command(
 ) -> i32 {
     if name != "run" {
         if let Some(live) = daemon::read_info(state_root) {
+            let app = opt(sub, "app").unwrap_or_default();
+            if name == "window"
+                && live.window
+                && live.app == paths::app_id_of(Path::new(&app), None)
+            {
+                let url = format!("http://127.0.0.1:{}/", live.port);
+                let _ = writeln!(
+                    out,
+                    "inkemu window: {url} (already running, pid {})",
+                    live.pid
+                );
+                let _ = out.flush();
+                if !sub.get_flag("no-open") {
+                    open_browser(&url, err);
+                }
+                return 0;
+            }
             return fail(
                 err,
                 &format!(
@@ -223,13 +275,6 @@ fn session_command(
                 2,
             );
         }
-    }
-    if name == "window" {
-        return fail(
-            err,
-            "the window needs the Python package: run it as `python -m inkemu window ...`",
-            2,
-        );
     }
     let app = opt(sub, "app").unwrap_or_default();
     if !Path::new(&app).is_dir() {
@@ -247,9 +292,25 @@ fn session_command(
         Ok(s) => s,
         Err(e) => return fail(err, &e, 2),
     };
-    if name == "serve" {
+    if name == "serve" || name == "window" {
         let port = sub.get_one::<u16>("port").copied().unwrap_or(DEFAULT_PORT);
-        if let Err(e) = daemon::serve(&mut s, port, false, |_| {}) {
+        let window = name == "window";
+        let open = window && !sub.get_flag("no-open");
+        let served = daemon::serve(&mut s, port, window, |port| {
+            if !window {
+                return;
+            }
+            let url = format!("http://127.0.0.1:{port}/");
+            let _ = writeln!(
+                out,
+                "inkemu window: {url} (Ctrl+C or Stop on the page ends it)"
+            );
+            let _ = out.flush();
+            if open {
+                open_browser(&url, err);
+            }
+        });
+        if let Err(e) = served {
             return fail(err, &e, 2);
         }
         return i32::from(!s.core().errors().is_empty());
@@ -416,11 +477,165 @@ mod tests {
         assert!(!missing.exists());
     }
 
+    /// `window`/`serve` in-process with a temp state root (also `INKEMU_STATE_ROOT`, which `serve` reads).
+    struct Daemon {
+        root: PathBuf,
+        tmp: tempfile::TempDir,
+        handle: std::thread::JoinHandle<(i32, String, String)>,
+        info: daemon::Info,
+    }
+
+    fn start(verb: &'static str) -> (Daemon, std::sync::MutexGuard<'static, ()>) {
+        let guard = daemon::SERVE_LOOP
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        std::env::set_var("INKEMU_STATE_ROOT", &root);
+        let args = daemon_args(tmp.path(), verb, &hello());
+        let r = root.clone();
+        let handle = std::thread::spawn(move || {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = run_cli(
+                args.iter().map(OsString::from).collect(),
+                &r,
+                &mut out,
+                &mut err,
+            );
+            (
+                code,
+                String::from_utf8_lossy(&out).into_owned(),
+                String::from_utf8_lossy(&err).into_owned(),
+            )
+        });
+        let t0 = std::time::Instant::now();
+        let info = loop {
+            if let Some(i) = daemon::read_info(&root) {
+                break i;
+            }
+            assert!(t0.elapsed().as_secs() < 20, "the daemon did not start");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        (
+            Daemon {
+                root,
+                tmp,
+                handle,
+                info,
+            },
+            guard,
+        )
+    }
+
+    fn daemon_args(tmp: &Path, verb: &str, app: &str) -> Vec<String> {
+        let p = |n: &str| tmp.join(n).to_string_lossy().into_owned();
+        let mut a: Vec<String> = [verb, app, "--port", "0", "--fresh", "--state"]
+            .map(String::from)
+            .into();
+        a.extend([p("state"), "--fixtures".into(), p("fx")]);
+        if verb == "window" {
+            a.push("--no-open".into());
+        }
+        a
+    }
+
+    fn cli_in(root: &Path, args: &[String]) -> (i32, String, String) {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = run_cli(
+            args.iter().map(OsString::from).collect(),
+            root,
+            &mut out,
+            &mut err,
+        );
+        (
+            code,
+            String::from_utf8_lossy(&out).into_owned(),
+            String::from_utf8_lossy(&err).into_owned(),
+        )
+    }
+
+    fn stop(d: Daemon) -> (i32, String, String) {
+        let (code, _, err) = cli_in(&d.root, &["stop".into()]);
+        assert_eq!(code, 0, "{err}");
+        let r = d.handle.join().unwrap();
+        std::env::remove_var("INKEMU_STATE_ROOT");
+        assert!(!d.root.join("daemon.json").exists());
+        drop(d.tmp);
+        r
+    }
+
     #[test]
-    fn window_is_refused_with_code_two() {
-        let (code, _, err) = cli(&["window", &hello()]);
+    fn window_serves_the_page_and_stops_on_remote_stop() {
+        use std::io::Read;
+        let (d, _guard) = start("window");
+        assert!(d.info.window);
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", d.info.port)).unwrap();
+        write!(
+            c,
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+            d.info.port
+        )
+        .unwrap();
+        let mut page = String::new();
+        c.read_to_string(&mut page).unwrap();
+        assert!(page.starts_with("HTTP/1.1 200"), "{page}");
+        assert!(page.contains(r#"data-backend="daemon""#));
+        let port = d.info.port;
+        let (code, out, err) = stop(d);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out,
+            format!(
+                "inkemu window: http://127.0.0.1:{port}/ (Ctrl+C or Stop on the page ends it)\n"
+            )
+        );
+        assert!(err.is_empty(), "{err}");
+    }
+
+    #[test]
+    fn a_second_window_for_the_same_app_reports_the_running_one() {
+        let (d, _guard) = start("window");
+        let args = daemon_args(d.tmp.path(), "window", &hello());
+        let (code, out, err) = cli_in(&d.root, &args);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out,
+            format!(
+                "inkemu window: http://127.0.0.1:{}/ (already running, pid {})\n",
+                d.info.port, d.info.pid
+            )
+        );
+        stop(d);
+    }
+
+    #[test]
+    fn window_for_another_app_or_beside_serve_is_refused() {
+        let (d, guard) = start("window");
+        let other = tempfile::tempdir().unwrap();
+        fs::write(other.path().join("manifest.json"), r#"{"id": "other"}"#).unwrap();
+        let args = daemon_args(d.tmp.path(), "window", other.path().to_str().unwrap());
+        let (code, out, err) = cli_in(&d.root, &args);
         assert_eq!(code, 2);
-        assert!(err.starts_with("inkemu: ") && err.contains("python -m inkemu window"));
+        assert!(out.is_empty());
+        assert!(
+            err.starts_with("inkemu: a daemon is already running (pid "),
+            "{err}"
+        );
+        stop(d);
+        drop(guard);
+
+        let (d, _guard) = start("serve");
+        let args = daemon_args(d.tmp.path(), "window", &hello());
+        let (code, out, err) = cli_in(&d.root, &args);
+        assert_eq!(code, 2);
+        assert!(out.is_empty());
+        assert!(
+            err.starts_with("inkemu: a daemon is already running (pid "),
+            "{err}"
+        );
+        let (code, out, _) = stop(d);
+        assert_eq!(code, 0);
+        assert!(out.is_empty());
     }
 
     fn run_args(tmp: &Path, steps: &str) -> Vec<String> {
