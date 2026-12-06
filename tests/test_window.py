@@ -3,7 +3,6 @@
 import http.client
 import json
 import signal
-import threading
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -86,12 +85,15 @@ def test_page_files_and_foreign_requests(window):
     for method, path, cmd in [("GET", "/poll", None), ("POST", "/cmd", {"page": True, "cmd": "lock", "args": {}})]:
         status, _, body = request(port, method, path, cmd, origin="http://evil.example")
         assert status == 403 and json.loads(body)["error"] == "cross-origin requests are not allowed"
-    assert not poll(port)["status"]["locked"]
+    # page input runs in order and its snapshot comes after the reply: wait for a later input to show
+    assert page(port, "key", name="up") == OK
+    assert not poll_until(port, lambda s: shows(s, "Taps: 1"))["status"]["locked"]
 
 
 def test_page_tap_wait_if_pending_and_shot(window):
     port = window.port
     snap = poll(port, frame=0)
+    assert snap["log"] and poll(port, log=snap["log_next"])["log"] == []
     t = next(t for t in snap["texts"] if t["text"] == "Tap me")
     x, y = t["x"] + t["w"] // 2, t["y"] + t["h"] // 2
     assert page(port, "pointer", phase="down", x=x, y=y) == OK
@@ -105,7 +107,12 @@ def test_page_tap_wait_if_pending_and_shot(window):
     assert when(jumped) - when(tapped) < timedelta(minutes=1, seconds=10)
 
     assert page(port, "lock", if_pending=["confirm"]) == {**OK, "skipped": True}
-    assert not poll(port)["status"]["locked"]
+    assert page(port, "key", name="up") == OK
+    assert not poll_until(port, lambda s: shows(s, "Taps: 2"))["status"]["locked"]
+    assert page(port, "lock") == OK
+    poll_until(port, lambda s: s["status"]["locked"])
+    assert page(port, "unlock") == OK
+    poll_until(port, lambda s: not s["status"]["locked"])
 
     r = page(port, "shot")
     shot = Path(r["shot"])
@@ -150,18 +157,18 @@ LEAVING = "function on_leave(c) c.storage:write('left', 'yes'); c.state.left = '
 def test_stop_leaves_the_app_and_cleans_up(start_serve, make_app, how):
     w = start_serve(make_app(LEAVING), verb="window")
     port = w.port
+    assert page(port, "set_paused", paused=True) == OK
+    version = poll_until(port, lambda s: s["status"]["paused"])["version"]
+    parked = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    parked.request("GET", f"/poll?since={version}", headers={"Origin": f"http://127.0.0.1:{port}"})
+    # a later request answered: the parked one is in; the paused clock keeps the version
+    assert poll(port)["version"] == version
     if how == "page":
-        assert page(port, "set_paused", paused=True) == OK
-        version = poll_until(port, lambda s: s["status"]["paused"])["version"]
-        last: dict = {}
-        waiting = threading.Thread(target=lambda: last.update(poll(port, since=version)))
-        waiting.start()
-        time.sleep(0.3)  # the poll is parked on the stable version before the stop
         assert page(port, "stop") == OK
-        waiting.join(10)
-        assert last["stopped"] is True
     else:
         w.proc.send_signal(signal.SIGINT)
+    assert json.loads(parked.getresponse().read())["stopped"] is True
+    parked.close()
     assert w.wait_exit() == 0, w.errfile.read_text()
     assert w.outfile.read_text() == f"inkemu window: http://127.0.0.1:{port}/ (Ctrl+C or Stop on the page ends it)\n"
     assert not (w.root / "daemon.json").exists()
