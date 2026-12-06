@@ -11,7 +11,7 @@ Already green and pinned: `01/globals_absent` (the globals that must not exist).
 
 ## §3 Gray frames
 
-All §3 checks are green and pinned: `03/color_threshold`, `03/device_profile` (the profile values, with the keyboard height as deviation D1), `03/gray_frame_refresh`, `03/gray_next_frame_full`, `03/gray_pixels` (the gray levels as described under "Gray frames" in `README.md`), `03/gray_layer_ignored`.
+All §3 checks are green and pinned: `03/color_threshold`, `03/device_profile` (the profile values, with the keyboard height as deviation D1), `03/gray_frame_refresh`, `03/gray_next_frame_full`, `03/gray_pixels` (the gray levels as described under "Gray frames" in `docs/reference/api.md`), `03/gray_layer_ignored`.
 
 ## §4 Input
 
@@ -49,7 +49,7 @@ All §14 checks are green and pinned: `14/net_methods_accepted`, `14/net_head_no
 
 ## §15 Lock screen
 
-Lock-screen frames count as app frames in `status()["refresh"]` and `status()["refreshes"]` (the refresh kinds are described under "Frames" in `README.md`): after `lock` the list has the session-start frame of the app first, then the frames of the first session, then one per timer wake. Frame counts of a networked session follow the contract's step list (one frame at once with the stored data when requests or timers remain after `on_load`, one final frame).
+Lock-screen frames count as app frames in `status()["refresh"]` and `status()["refreshes"]` (the refresh kinds are described under "Frames and refresh" in `docs/reference/api.md`): after `lock` the list has the session-start frame of the app first, then the frames of the first session, then one per timer wake. Frame counts of a networked session follow the contract's step list (one frame at once with the stored data when requests or timers remain after `on_load`, one final frame).
 
 All §15 checks are green and pinned: `15/lock_reason_first`, `15/lock_reason_timer`, `15/lock_elapsed_first`, `15/lock_timer_alignment`, `15/lock_net_first`, `15/lock_net_undeclared`, `15/lock_net_interval_default`, `15/lock_net_interval_elapsed`, `15/lock_net_interval_blocks`, `15/lock_net_interval_clamp`, `15/lock_net_interval_clamp_low`, `15/lock_prep_first`, `15/lock_first_frames`, `15/lock_prep_timer`, `15/lock_prep_cap`, `15/lock_done_early`, `15/lock_invalidate_full_prep`, `15/lock_invalidate_plain_prep`, `15/lock_refresh_kinds`, `15/lock_gray_then_normal`, `15/lock_after_noop`, `15/lock_budget_inactive`, `15/lock_set_interval_args` (the `invalid_argument` code comes from the §0 out-of-range rule; §15 gives only the range), `15/lock_set_interval_effect`. The prelude records reach `emu.log` from a lock session (these checks read them). Not covered: the system lock screen on a missing entry, error or timeout in the script (default picture, no more wakes), low battery, the three failed Wi-Fi connections, `ctx.lockscreen` wallpaper calls and the confirmation dialog.
 

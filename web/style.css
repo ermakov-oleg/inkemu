@@ -55,6 +55,7 @@ input[type="text"] {
 
 .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
 .muted { color: var(--muted); }
+.docs-link { margin-left: auto; }
 .note { font-size: 12px; margin: 0 0 8px; }
 
 .source #gh-url { flex: 1 1 320px; min-width: 0; }

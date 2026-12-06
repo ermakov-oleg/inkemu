@@ -1,7 +1,7 @@
 [project]
 name = "inkemu"
 version = "0.2.0"
-description = "Desktop emulator of the Xteink X4 Pro InkApp (XTOS Licorice) Lua host"
+description = "Emulator of the Xteink X4 Pro InkApp (XTOS Licorice) Lua host: a browser page, a pytest API, a CLI and an MCP server"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -32,6 +32,7 @@ dependencies = [
 Homepage = "https://github.com/ermakov-oleg/inkemu"
 Repository = "https://github.com/ermakov-oleg/inkemu"
 Issues = "https://github.com/ermakov-oleg/inkemu/issues"
+Documentation = "https://ermakov-oleg.github.io/inkemu/docs/"
 
 [project.scripts]
 inkemu = "inkemu.cli:main"
@@ -77,6 +78,10 @@ dev = [
     "mcp>=2.3.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+]
+docs = [
+    "mkdocs>=1.6.1,<2",
+    "mkdocs-material>=9.8.2,<10",
 ]
 
 [tool.pytest.ini_options]
