@@ -10,4 +10,4 @@ and `/AppFiles/<app_id>/`); inkemu keeps the §9 quota (128 MiB, 512 files) on `
 included, then seeds `files/` from `<fixtures dir>/files/`. A file added, edited or removed in `files/` or
 `appfiles/` while an `Emu` runs is what the app sees from its next call on, and the app's own saves leave it alone.
 
-`Emu(state_dir=...)` and `--state DIR` set the state root for one run.
+`Emu(state_dir=...)` and `--state DIR` replace `<state root>/<app_id>` for one run; `secrets.json` stays under the state root.

@@ -2,7 +2,7 @@
 
 This page lists what inkemu does not emulate and what is not verified on the device. Cases where the reader differs from the contract are on [Deviations from the contract](deviations.md).
 
-- Without BDF files (see [Fonts](../guides/fonts.md)) text is DejaVu Sans, so text widths differ from the device (line heights and
+- Without BDF files (see [Reader fonts](../guides/fonts.md)) text is DejaVu Sans, so text widths differ from the device (line heights and
   ascents are the device's); `ctx.fonts:size(px)` picks the nearest of the three; an app cannot bring its own font.
 - Text rules of §7 not emulated: `align = "justify"` draws as `left`; a character DejaVu Sans lacks draws nothing
   (the device draws a box; BDF files use their `DEFAULT_CHAR`); `small` does not switch to `medium` for CJK; the

@@ -35,4 +35,4 @@ The other tools work on that daemon:
 The daemon listens on 127.0.0.1 only and rejects requests with a foreign `Host`, an `Origin` header or a non-JSON
 content type.
 
-The daemon is the same one `inkemu serve` runs; its commands and protocol are in [CLI and daemon](cli.md).
+Headless, it is the daemon `inkemu serve` runs (with `window=True`, the one of `inkemu window`); the commands and protocol are in [CLI and daemon](cli.md).

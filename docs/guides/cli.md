@@ -4,7 +4,7 @@ The `inkemu` command runs an app from the shell, without writing Python. Pick th
 
 - `inkemu run` runs a list of steps once, saves the screenshots and texts, and exits. Use it in scripts and for a
   quick look at an app.
-- `inkemu serve` keeps the app running without a window and takes one command at a time from another shell.
+- `inkemu serve` keeps the app running without a window and takes commands from another shell.
 - `inkemu window` shows the app in a desktop window; see [The window](#the-window).
 
 ```bash

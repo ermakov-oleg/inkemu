@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # Stage the Pages artifact: the emulator at the root, the documentation under docs/.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+export NO_MKDOCS_2_WARNING=1
 
 if [ $# -ne 1 ]; then
     echo "usage: scripts/stage-pages.sh OUT_DIR" >&2
     exit 2
 fi
+mkdir -p "$1"
+OUT="$(cd "$1" && pwd)"
+cd "$(dirname "$0")/.."
+
 if [ ! -d web/core ]; then
     echo "web/core is missing: run scripts/build-web.sh first" >&2
     exit 1
 fi
-
-mkdir -p "$1"
-OUT="$(cd "$1" && pwd)"
 
 tar -C web --exclude=./tests --exclude=./package.json --exclude=node_modules -cf - . | tar -C "$OUT" -xf -
 uv run --locked --only-group docs mkdocs build --strict --site-dir "$OUT/docs"

@@ -29,7 +29,7 @@ responses.
 ## How close it is to the reader
 
 inkemu follows the official InkApp API contract 2.33.2. Where firmware 26112001 was measured on a reader and differs
-from the contract, inkemu follows the reader ([`spec/deviations.md`](reference/deviations.md)). Some behaviour is
+from the contract, inkemu follows the reader ([Deviations from the contract](reference/deviations.md)). Some behaviour is
 still unverified on the device (see ["Differences from the device"](reference/differences.md)), so treat inkemu as a
 development aid, not as a reference of the firmware. What changed between releases is in
-[CHANGELOG.md](changelog.md).
+[Changelog](changelog.md).

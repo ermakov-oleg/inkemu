@@ -4,8 +4,7 @@ Open an app in the browser page, use it with the mouse and the keyboard, and sha
 
 [Open the emulator](https://ermakov-oleg.github.io/inkemu/){ .md-button .md-button--primary }
 
-The same core runs as a static page: **<https://ermakov-oleg.github.io/inkemu/>**. It is for trying an InkApp without
-Python or the reader.
+The emulator is a static page: it is for trying an InkApp without Python or the reader.
 
 ## Open an app
 
