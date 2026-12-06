@@ -1,3 +1,38 @@
 # MCP for agents
 
-Moved here from the README in the next commit.
+Connect an AI agent to inkemu, so it can run your app and check what it draws while it works on the code.
+
+`inkemu-mcp` is a stdio MCP server, so an agent can start the app, tap, wait and look at screenshots.
+
+## Add it to your agent
+
+In Claude Code, from your app project:
+
+```bash
+claude mcp add inkemu -- inkemu-mcp                     # inkemu installed with uv tool / pipx
+claude mcp add --scope project inkemu -- uv run inkemu-mcp   # inkemu is a dev dependency; writes .mcp.json
+```
+
+Other clients take the same command, e.g. `{"mcpServers": {"inkemu": {"command": "inkemu-mcp"}}}`. App paths are
+relative to the server's working directory, which is the project for Claude Code.
+
+## Tools
+
+`emu_start(app, window=None, net=None, fresh=False, port=0)` starts a detached daemon, headless and `replay` unless
+asked otherwise, or reuses the running one for the same app; it refuses with `ok: false` when that daemon runs in
+another `window`/`net` mode or `fresh=True` is asked, so call `emu_stop` first.
+
+The other tools work on that daemon:
+
+- Input: `emu_tap`, `emu_tap_text`, `emu_double_tap`, `emu_swipe`, `emu_hold`, `emu_key`, `emu_type`, `emu_answer`.
+- Time: `emu_wait` (advance virtual time, e.g. `'61s'`), `emu_resume` (let the clock run again after remote commands
+  froze it).
+- App and device: `emu_lock`, `emu_unlock`, `emu_reload` (reload the app code, keeping its state), `emu_restart`
+  (restart the app from scratch), `emu_stop` (stop the daemon).
+- Looking: `emu_screenshot` (PNG image), `emu_texts` (visible texts with coordinates, plus errors, warnings and
+  status), `emu_log` (the full emulator log).
+
+The daemon listens on 127.0.0.1 only and rejects requests with a foreign `Host`, an `Origin` header or a non-JSON
+content type.
+
+The daemon is the same one `inkemu serve` runs; its commands and protocol are in [CLI and daemon](cli.md).
