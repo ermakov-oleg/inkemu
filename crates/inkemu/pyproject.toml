@@ -1,0 +1,33 @@
+[project]
+name = "inkemu-cli"
+dynamic = ["version"]
+description = "The inkemu command-line emulator of the Xteink X4 Pro InkApp, packaged as a native binary"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.8"
+keywords = ["xteink", "e-ink", "emulator", "lua", "inkapp", "mcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Lua",
+    "Programming Language :: Rust",
+    "Topic :: Software Development :: Embedded Systems",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Emulators",
+]
+
+[project.urls]
+Homepage = "https://github.com/ermakov-oleg/inkemu"
+Repository = "https://github.com/ermakov-oleg/inkemu"
+Issues = "https://github.com/ermakov-oleg/inkemu/issues"
+Documentation = "https://ermakov-oleg.github.io/inkemu/docs/"
+
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[tool.maturin]
+bindings = "bin"
