@@ -612,7 +612,7 @@ mod tests {
     fn window_for_another_app_or_beside_serve_is_refused() {
         let (d, guard) = start("window");
         let other = tempfile::tempdir().unwrap();
-        fs::write(other.path().join("manifest.json"), r#"{"id": "other"}"#).unwrap();
+        fs::write(other.path().join("manifest.json"), r#"{"app_id": "other"}"#).unwrap();
         let args = daemon_args(d.tmp.path(), "window", other.path().to_str().unwrap());
         let (code, out, err) = cli_in(&d.root, &args);
         assert_eq!(code, 2);
