@@ -57,7 +57,8 @@ else, inkemu does what the reader does:
   OK or Cancel answers the edit); Back ends the edit, `ok` is the confirm key, and the other keys reach the app.
   The host draws no text in `rect` (it is checked and logged), `kind` and `placeholder` are only checked, and there
   is no cursor, composition or full-screen fallback. The page adds a text field under the screen whose submitted
-  text replaces the edit's; taps and keys outside it are routed as above. `type` types the text and presses the confirm key; a newline in it is the confirm
+  text replaces the edit's; taps and keys outside it are routed as above. `type` types the text and presses the
+  confirm key; a newline in it is the confirm
   key too. With `enter = "newline"`, `type` and `answer yes` insert a line break and the field stays open.
 - `ctx.system:act(s)` needs a string ("string expected" otherwise), as on the device; an unknown name returns
   `nil, "invalid_argument"`. `"refresh"` makes the next frame full, like `ctx:invalidate("full")`. `"sleep"` and

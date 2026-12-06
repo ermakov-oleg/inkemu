@@ -28,8 +28,8 @@ The CLI, the command daemon, the MCP server and the window are Rust now and drop
   `inkemu: the daemon reported an error`.
 - `inkemu window`: 0.2 opened a Tk window with native dialogs, and closing it stopped the daemon; now it is the
   browser page (see [The window](guides/cli.md#the-window)), and a second `inkemu window` for the same app opens it
-  again with exit 0 instead of 2. The daemon now answers `GET` (the page, `/poll`) instead of 405 and accepts its own
-  page's `Origin`. A window daemon's `shot` writes PNG whatever the extension. The Python modules `inkemu.window`,
+  again with exit 0 instead of 2. The daemon now answers `GET` with the page instead of 405 and accepts its own page's
+  `Origin`. A window daemon's `shot` writes PNG whatever the extension. The Python modules `inkemu.window`,
   `inkemu.daemon`, `inkemu.paths`, `Emu.on_pending` and `Emu.pending_id` are gone, and Tk is no longer needed.
 - MCP `emu_start`: refusals said `window=False`, `fresh=True`, `net=None` and `not 'wifi'`; now `window=false`,
   `fresh=true`, `net=null` and `got "wifi"`.
