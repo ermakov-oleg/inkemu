@@ -4,8 +4,8 @@
 
 ### Breaking changes
 
-The CLI, the command daemon and the MCP server no longer copy the Python quirks of 0.1 and 0.2. README "Breaking
-changes in 0.3" has each one with the old and new behaviour.
+The CLI, the command daemon and the MCP server no longer copy the Python quirks of 0.1 and 0.2.
+[Upgrading to 0.3](https://ermakov-oleg.github.io/inkemu/docs/migration/#upgrading-to-03) has each one with the old and new behaviour.
 
 - `POST /cmd` arguments are typed JSON: `x`, `y` and `ms` are integers (no strings, floats or bools), `text` and
   `path` are strings, `duration` is a string such as `"61s"` or an integer of milliseconds. Errors show the value as
@@ -64,7 +64,7 @@ differ. The emulator core is rewritten in Rust and also runs in the browser.
 
 ### Breaking changes
 
-Apps written against 0.1 need changes. README "Breaking changes in 0.2" has each one with the old and new behaviour.
+Apps written against 0.1 need changes. [Upgrading to 0.2](https://ermakov-oleg.github.io/inkemu/docs/migration/#upgrading-to-02) has each one with the old and new behaviour.
 The main ones are:
 
 - `g:round_rect`, `g:measure`, `g:measure_text`, `g:fill_pattern` and `g:pattern_rect` are gone. Use
@@ -131,7 +131,7 @@ These raise "not implemented in inkemu yet":
 - The CLI (`inkemu run`, `serve` and the client verbs), the daemon, the MCP server and `inkemu window` are still
   Python on top of the Rust core, and the window is still Tk. A Rust CLI and a window built on the page are planned
   for 0.3.
-- README "Differences from the device" lists what is not emulated and what was not verified on the device.
+- [Differences from the device](https://ermakov-oleg.github.io/inkemu/docs/reference/differences/) lists what is not emulated and what was not verified on the device.
 
 ## 0.1.1
 
