@@ -4,6 +4,20 @@ What changes for apps, tests and scripts written for an earlier release. The new
 
 ## Upgrading to 0.3
 
+### Installing the command
+
+The `inkemu` command is a native binary now, and the `inkemu` Python package is only the library for pytest (`Emu`):
+
+- Install the command as `inkemu-cli`: in an app project `uv add --dev inkemu-cli` next to `inkemu` and run
+  `uv run inkemu ...` as before. `uv tool install inkemu-cli`, `cargo install inkemu` and the archives on
+  [GitHub Releases](https://github.com/ermakov-oleg/inkemu/releases) put it on your `PATH` instead; see
+  [Install](guides/cli.md#install).
+- `python -m inkemu` is gone; call `inkemu` (or `uv run inkemu`).
+- `inkemu-mcp` is `inkemu mcp` now. In `.mcp.json` and other MCP configs replace `"command": "inkemu-mcp"` with
+  `"command": "inkemu", "args": ["mcp"]`, and `uv run inkemu-mcp` with `uv run inkemu mcp`.
+
+### The CLI, daemon and MCP server
+
 The CLI, the command daemon, the MCP server and the window are Rust now and drop the Python quirks of 0.2:
 
 - `POST /cmd` arguments are typed. 0.2 took `"12"`, `12.7` (truncated) and `"1_000"` for an integer and turned any

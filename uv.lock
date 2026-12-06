@@ -491,6 +491,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "inkemu-cli" },
     { name = "mcp" },
     { name = "pytest" },
     { name = "ruff" },
@@ -505,6 +506,7 @@ requires-dist = [{ name = "pillow", specifier = ">=13.0" }]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "inkemu-cli", directory = "crates/inkemu" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.6" },
@@ -513,6 +515,10 @@ docs = [
     { name = "mkdocs", specifier = ">=1.6.1,<2" },
     { name = "mkdocs-material", specifier = ">=9.8.2,<10" },
 ]
+
+[[package]]
+name = "inkemu-cli"
+source = { directory = "crates/inkemu" }
 
 [[package]]
 name = "jinja2"

@@ -3,10 +3,10 @@ import os
 import signal
 import socket
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from conftest import INKEMU_BIN
 
 HELLO = Path(__file__).resolve().parent.parent / "examples" / "hello"
 
@@ -154,7 +154,7 @@ def test_there_is_no_help_subcommand(cli):
 
 def test_non_utf8_argument_is_a_usage_error(tmp_path, root):
     r = subprocess.run(
-        [sys.executable, "-m", "inkemu", "tap-text", b"x\xff"],
+        [str(INKEMU_BIN), "tap-text", b"x\xff"],
         env={**os.environ, "INKEMU_STATE_ROOT": str(root)},
         cwd=tmp_path,
         capture_output=True,
@@ -172,7 +172,7 @@ def test_ctrl_c_stops_a_client_waiting_for_a_silent_daemon(tmp_path, root):
         listener.settimeout(20)
         port = listener.getsockname()[1]
         proc = subprocess.Popen(
-            [sys.executable, "-m", "inkemu", "texts", "--port", str(port)],
+            [str(INKEMU_BIN), "texts", "--port", str(port)],
             env={**os.environ, "INKEMU_STATE_ROOT": str(root)},
             cwd=tmp_path,
             stdout=subprocess.DEVNULL,

@@ -90,7 +90,7 @@ pub fn new_lua() -> Lua {
         .expect("number type check failed to run");
     assert!(
         ok,
-        "Lua was built with the wrong number types: run scripts/vendor-lua.sh"
+        "Lua was built with the wrong number types: mlua must come from crates/inkcore-mlua"
     );
     let set_find: Function = lua
         .load(SANDBOX)

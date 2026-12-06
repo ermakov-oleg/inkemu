@@ -23,7 +23,7 @@ responses.
 - **From the command line.** `inkemu run` drives an app in one go and saves screenshots; `inkemu serve` keeps it
   running and takes commands from another shell. See [CLI and daemon](guides/cli.md), which also covers
   [the window](guides/cli.md#the-window), the browser page served by a local daemon.
-- **From an AI agent.** `inkemu-mcp` is an MCP server, so an agent can start the app, tap, wait and look at
+- **From an AI agent.** `inkemu mcp` is an MCP server, so an agent can start the app, tap, wait and look at
   screenshots. See [MCP for agents](guides/mcp.md).
 
 ## How close it is to the reader

@@ -50,11 +50,19 @@ The CLI, the command daemon, the MCP server and the window no longer copy the Py
   (`Origin: http://127.0.0.1:<port>` or `http://localhost:<port>`) is accepted; any other `Origin` is still a 403.
   `POST /cmd` takes `"page": true` for the page's input, which does not freeze the clock.
 - The Python modules `inkemu.window`, `inkemu.daemon` and `inkemu.paths` are removed, and so are `Emu.on_pending`,
-  `Emu.pending_id` and `inkemu.emu.HOLD_MS`, `NET_MODES`, `KEYS` and `SWIPES`. `inkemu` and `inkemu-mcp` are shims
-  over the Rust CLI and MCP server; `Emu` stays for pytest. Tk is no longer needed.
+  `Emu.pending_id` and `inkemu.emu.HOLD_MS`, `NET_MODES`, `KEYS` and `SWIPES`. Tk is no longer needed.
+- The `inkemu` Python package is the pytest library only (`Emu`): it no longer installs the `inkemu` and `inkemu-mcp`
+  commands, `python -m inkemu` is gone, and so are `inkemu.cli` and `inkemu._core.cli_main` and `mcp_main`. The
+  command is a native binary from the new `inkemu-cli` PyPI package, `cargo install inkemu` or GitHub Releases.
+- `inkemu-mcp` is now `inkemu mcp`: an MCP client config with `"command": "inkemu-mcp"` becomes
+  `"command": "inkemu", "args": ["mcp"]` (or `uv run inkemu mcp`). `emu_start` starts the daemon with the same
+  `inkemu` binary, not `python -m inkemu`.
 
 ### Added
 
+- `inkemu-cli` on PyPI: the `inkemu` binary in a wheel for macOS (arm64, x86_64) and manylinux (x86_64, aarch64), to
+  pin it in a project with `uv add --dev inkemu-cli` and run `uv run inkemu`.
+- `cargo install inkemu` from crates.io, and archives of the binary on GitHub Releases for the same platforms.
 - `ctx.ui` covers all of §16. New since 0.2: `switch`, `image`, image buttons, `field` with `ui:editing` and
   `ui:stop_edit`, `tabs` (with `selected_style`), `stepper`, `pager`, `list` with page turning by the arrow keys,
   `progress` (solid and stripes), skins with `ui:skin`, and the `grid` and `stack` layouts. As in 0.2, the library

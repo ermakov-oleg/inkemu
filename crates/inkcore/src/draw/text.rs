@@ -9,7 +9,7 @@ use super::bdf::BdfFont;
 use super::Frame;
 
 static FONT: LazyLock<Font> = LazyLock::new(|| {
-    let bytes = include_bytes!("../../../../assets/fonts/DejaVuSans.ttf");
+    let bytes = include_bytes!("../../assets/fonts/DejaVuSans.ttf");
     Font::from_bytes(&bytes[..], FontSettings::default()).expect("the bundled font is valid")
 });
 

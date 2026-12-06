@@ -10,8 +10,8 @@ name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
-inkcore = { path = "../inkcore" }
-inkemu = { path = "../inkemu" }
+inkcore.workspace = true
+inkemu.workspace = true
 pyo3 = { version = "0.27", features = ["abi3-py311"] }
 
 [features]

@@ -1,15 +1,23 @@
 [workspace]
 resolver = "2"
-members = ["crates/inkcore", "crates/inkcore-wasm", "crates/inkemu", "crates/inkemu-py"]
+members = [
+    "crates/inkcore",
+    "crates/inkcore-mlua",
+    "crates/inkcore-mlua-sys",
+    "crates/inkcore-wasm",
+    "crates/inkemu",
+    "crates/inkemu-py",
+]
 
 [workspace.package]
 version = "0.2.0"
 edition = "2021"
 license = "MIT"
 publish = false
+repository = "https://github.com/ermakov-oleg/inkemu"
+homepage = "https://ermakov-oleg.github.io/inkemu/docs/"
 
-# Lua with 32-bit numbers: run scripts/vendor-lua.sh to create vendor/
-[patch.crates-io]
-mlua = { path = "vendor/mlua" }
-mlua-sys = { path = "vendor/mlua-sys" }
-lua-src = { path = "vendor/lua-src" }
+# bump together with the version above: crates.io resolves these, not the paths
+[workspace.dependencies]
+inkcore = { version = "=0.2.0", path = "crates/inkcore" }
+inkemu = { version = "=0.2.0", path = "crates/inkemu", default-features = false }

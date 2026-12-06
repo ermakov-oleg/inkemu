@@ -18,9 +18,13 @@ time and recorded network responses.
 **[Open in the browser](https://ermakov-oleg.github.io/inkemu/)** · **[Documentation](https://ermakov-oleg.github.io/inkemu/docs/)**
 
 ```bash
-uv tool install inkemu      # the inkemu command; or `uv add --dev inkemu` in your app project
-inkemu window examples/hello  # the app in your browser, served from your machine
+uv add --dev inkemu inkemu-cli   # in your app project: Emu for pytest and the inkemu command
+uv run inkemu window examples/hello  # the app in your browser, served from your machine
 ```
+
+The `inkemu` command is one native binary: `uv tool install inkemu-cli`, `cargo install inkemu`, or a download from
+[GitHub Releases](https://github.com/ermakov-oleg/inkemu/releases). Agents reach it as an MCP server with
+`inkemu mcp`.
 
 A pytest test for the [hello example](https://github.com/ermakov-oleg/inkemu/tree/main/examples/hello), run from a clone of
 the repository:

@@ -2,19 +2,21 @@
 
 Connect an AI agent to inkemu, so it can run your app and check what it draws while it works on the code.
 
-`inkemu-mcp` is a stdio MCP server, so an agent can start the app, tap, wait and look at screenshots.
+`inkemu mcp` is a stdio MCP server, so an agent can start the app, tap, wait and look at screenshots. It comes with
+the `inkemu` command; [Install](cli.md#install) has the ways to get it.
 
 ## Add it to your agent
 
 In Claude Code, from your app project:
 
 ```bash
-claude mcp add inkemu -- inkemu-mcp                     # inkemu installed with uv tool / pipx
-claude mcp add --scope project inkemu -- uv run inkemu-mcp   # inkemu is a dev dependency; writes .mcp.json
+claude mcp add --scope project inkemu -- uv run inkemu mcp   # inkemu-cli is a dev dependency; writes .mcp.json
+claude mcp add inkemu -- inkemu mcp                          # inkemu is on your PATH
 ```
 
-Other clients take the same command, e.g. `{"mcpServers": {"inkemu": {"command": "inkemu-mcp"}}}`. App paths are
-relative to the server's working directory, which is the project for Claude Code.
+Other clients take the same command, e.g. `{"mcpServers": {"inkemu": {"command": "inkemu", "args": ["mcp"]}}}`, or
+`"command": "uv", "args": ["run", "inkemu", "mcp"]` for the project's pinned version. App paths are relative to the
+server's working directory, which is the project for Claude Code.
 
 ## Tools
 
