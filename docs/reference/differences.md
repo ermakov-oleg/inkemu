@@ -1,3 +1,97 @@
 # Differences from the device
 
-Moved here from the README in the next commit.
+This page lists what inkemu does not emulate and what is not verified on the device. Cases where the reader differs from the contract are on [Deviations from the contract](deviations.md).
+
+- Without BDF files (see [Fonts](../guides/fonts.md)) text is DejaVu Sans, so text widths differ from the device (line heights and
+  ascents are the device's); `ctx.fonts:size(px)` picks the nearest of the three; an app cannot bring its own font.
+- Text rules of §7 not emulated: `align = "justify"` draws as `left`; a character DejaVu Sans lacks draws nothing
+  (the device draws a box; BDF files use their `DEFAULT_CHAR`); `small` does not switch to `medium` for CJK; the
+  line-break rules know CJK, Thai and Tibetan by code point ranges, not by Unicode's line-breaking classes.
+- Lua is 5.5 with 32-bit integers and 32-bit floats, like the device (`math.maxinteger` is 2147483647,
+  `16777217.0 == 16777216.0`).
+- The app sees no `io`, `os`, `debug`, `package`, `load`, `loadstring`, `dofile`, `loadfile`, `collectgarbage` or
+  `print`, as on the device; `require` searches only the app folder. Lua 5.5's global `warn` is visible to the app.
+- Not emulated, so nil: `ctx.crypto`, `ctx.nn`, `ctx.widget`, `dialog:choose`, `i18n:t`,
+  `input.keys`, `input.listen`, `input.gamepad`, `device.display`, `device.keep_awake`, `device.radios`,
+  `screen.occlusion`. No BLE, no WebSocket.
+- `ctx.capabilities` reports what inkemu emulates, except that `image_transform` is true as on the device: `dialog frontlight image_decode image_transform pattern reader ui`
+  are true, `ble identity nn ttf` false. The device reports `ble dialog frontlight identity image_decode
+  image_transform nn pattern reader ui` as true and `ttf` as false.
+- Docked input (`ctx.input:edit`) is the dialog plate: the app gets no input while it is open (on the device,
+  pointers outside `rect` and the keys other than Back still reach it), the host draws no text in `rect` (it is
+  checked and logged), `kind` and `placeholder` are only checked, and there is no composition and no full-screen
+  fallback. `type` types the text and presses the confirm key; a newline in it is the confirm key too. With
+  `enter = "newline"`, `type` and `answer yes` insert a line break and the field stays open.
+- `ctx.system:act(s)` needs a string ("string expected" otherwise), as on the device; an unknown name returns
+  `nil, "invalid_argument"`. `"refresh"` makes the next frame full, like `ctx:invalidate("full")`. `"sleep"` and
+  `"power_off"` work only in an `on_input` delivering a key or pointer `up`, elsewhere (and in a lock screen
+  session) they return `nil, "inactive"`. `"sleep"` returns nothing; when that `on_input` returns, the app leaves
+  (`on_leave`) and the device locks as with `emu.lock()`, unless the callback failed or called `ctx:quit()`.
+  `"power_off"` is not emulated: there is no confirmation dialog (so no `on_pause`/`on_resume` and never `busy`),
+  the call returns nothing, logs it and the app goes on as if the user cancelled.
+- Lock screen: the battery and Wi-Fi rules of `ctx.lock.net` (below 20%, three failed connections) and the radios
+  being off in timer wakes are not emulated; a script error shows the error overlay instead of the system's default
+  lock-screen picture (wakes stop, as on the device); `lockscreen.net` without the `net` permission is not refused;
+  callback time limits (2000 ms for a session, 1500 ms for the final `on_draw`) are not measured.
+- Gray frames: `ctx.image:decode{gray = true}` and the dot patterns of 4-level images in normal frames are not
+  emulated.
+- Not verified on the device:
+  - gray frames as a whole: a probe of 26112001 in an emulator saw only 1-bit app frames, but it never drew a
+    `g:image{gray = true}`; inkemu follows the contract;
+  - a toast over a gray frame: §3 names a system input method, dialog or similar screen; inkemu's choice is to treat
+    a toast as one too, so the frame is drawn as a normal one;
+  - the 2.26 call form `ctx:log(...)`, which still logs;
+  - the lock screen as a whole (§15 is contract only); in particular `set_interval`'s code for a bad value (inkemu:
+    `invalid_argument` by the §0 range rule; §15 gives only the range), `ctx.lock:done()` from `on_load` (inkemu:
+    the session draws at once), and the timer object `ctx:after` returns where it does nothing (inkemu: one with a
+    `cancel` that does nothing);
+  - `ctx.perf:info()`'s `tick_us`, `draw_us`, `asset_hit` and `asset_miss`, which measure the device's renderer:
+    always 0 in inkemu;
+  - the format of the level prefix of `ctx.log:info/warn/error`;
+  - the meaning of `clock:now().revision` (inkemu: it changes when the clock is moved by a wait, `]` or `}`, not
+    when time passes in the window or with an input);
+  - the result format of `ctx.hash:hmac_sha256` (raw bytes in inkemu);
+  - the level `ctx.frontlight:reset()` goes back to (inkemu: the level at start, 0);
+  - `url:query` with more than 64 items (inkemu: `nil, "limit_exceeded"`; the contract names no code);
+  - completion of `PUT`, `PATCH`, `DELETE` and the other methods after `GET` and `POST` (note N1 in
+    [`spec/deviations.md`](deviations.md); inkemu answers them as the contract says);
+  - the code for a `url` over 1024 bytes or a `body` over 65536 bytes (inkemu: `limit_exceeded` by §18; §14 names
+    none), and for a `save` table without `to` or `name` (inkemu: `invalid_argument`);
+  - a number as a header value (inkemu sends it as text; §14 says strings);
+  - the default `content-type`: §14 names every method except `GET` and `HEAD`, and inkemu sets the header only when
+    a body is sent, because a request without a body needs no `content-type`;
+  - whether `density` changes the `line` and `cross` patterns (inkemu: no); whether `line` and `cross` are anchored
+    to the screen like `dot` or to the box (inkemu: the screen; the probe's boxes started where both agree);
+  - `g:pattern` with a `density` that is not a number (inkemu: the frame fails with "g: bad values in on_draw");
+  - a thick `line` of even `line_width` along an axis: inkemu takes §6 literally, so a horizontal line of width 2
+    is one pixel tall (the probe measured widths 2 and 3 on slanted segments only);
+  - the colour threshold in `arc`, `polyline` and `text_box` (the probe tried `rect`, `circle`, `line` and text);
+  - `color` outside 0–15: inkemu applies the same threshold (below 8 is white);
+  - `g:clear(color)` in a normal frame, which keeps the 0.1 rule (0 white, any other number black, not the 8–15
+    threshold); in a gray frame it clears to the colour's step like the other calls;
+  - the `fill` option of shapes, which uses Python-style truthiness in inkemu (0, `""` and `{}` are false);
+  - text options the contract leaves open: `line_gap` outside 0–255 (inkemu clamps it), an unknown `wrap` or
+    `overflow` (inkemu: the default), a newline at the very end of the text (inkemu: no empty line after it),
+    `consumed` when `ellipsis` took characters off the last line (inkemu: the bytes up to the kept ones), a
+    `text_box` with no line that fits in a frame that is already full (inkemu: accepted, it costs nothing), a
+    `ctx.fonts:size` sample over 256 bytes (inkemu: `invalid_argument`).
+- `g:image` resolves the image when the command is recorded, not at the end of `on_draw`.
+- Images and layers have no transparency: a new layer is white, not transparent, so a layer covers what lies under
+  it and `invert` turns its undrawn area black. `g:image`'s `background` is not emulated (with opaque images there is
+  nothing for it to show through), nor are the transforms (`flip_x`, `flip_y`, `rotate`, `pivot_x`,
+  `pivot_y`): `ctx.capabilities.image_transform` is true as on the device, but these options are ignored and the
+  log warns once per session. `w` and `h` scale
+  each side on its own, up to 8192 (the contract scales only when both are set, up to 4096), and shrinking the width
+  is Lanczos plus dithering, not nearest-neighbour. `color` tints only an image (or `src` region) whose pixels are
+  all pure black or white, so an anti-aliased PNG icon is not tinted.
+- `job:cancel()` frees the request slot at once; on the device the cancelled request holds it until the abort
+  finishes, and `request` returns `nil, "busy"` meanwhile. After a cancel, retry from `ctx:after` or the next
+  callback, not straight away.
+- Layers: `draw` inside `on_draw` or inside another `draw` still runs (the contract returns `nil, "busy"`), an error
+  in its function fails the app, and `set_bits` and the limit of 4 layers are not emulated.
+- Remote commands (daemon verbs, MCP) freeze the window clock, read-only ones included, so a screenshot is stable;
+  `resume`, or `P` in the window, lets time run again.
+- A callback (or the lock screen) that runs more than 200 million Lua instructions is aborted as an app error
+  ("callback exceeded the instruction budget ... - infinite loop?"); the device has its own, unknown budget.
+  Time spent inside C functions such as `string.rep` or pattern matching is not counted.
+- Lua `__gc` finalizers run outside the instruction budget, so a finalizer that loops forever hangs the emulator.
